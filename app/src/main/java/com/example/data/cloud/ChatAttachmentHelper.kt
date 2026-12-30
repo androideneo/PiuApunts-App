@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +32,10 @@ sealed interface AttachmentResult {
 }
 
 object ChatAttachmentHelper {
+    private val chatBitmapCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
     suspend fun encodeFromUri(context: Context, uri: Uri): AttachmentResult = withContext(Dispatchers.IO) {
         try {
             val resolver = context.contentResolver
@@ -39,19 +44,27 @@ object ChatAttachmentHelper {
             val isImage = mimeType.startsWith("image/", ignoreCase = true)
 
             if (isImage) {
-                val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: return@withContext AttachmentResult.Error("No s'ha pogut llegir la imatge seleccionada.")
-                val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) {
+                    sample *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
                     ?: return@withContext AttachmentResult.Error("Format d'imatge no compatible.")
                 val scaled = scaleDown(bitmap, 1024)
                 var quality = 82
                 var jpegBytes: ByteArray
+                val out = ByteArrayOutputStream(32 * 1024)
                 do {
-                    val out = ByteArrayOutputStream()
+                    out.reset()
                     scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                     jpegBytes = out.toByteArray()
                     quality -= 12
                 } while (jpegBytes.size > 340_000 && quality >= 30)
+                if (scaled !== bitmap) scaled.recycle()
+                bitmap.recycle()
 
                 if (jpegBytes.size > MAX_CHAT_FILE_BYTES) {
                     return@withContext AttachmentResult.Error("La imatge és massa gran per al xat gratuït (màx. 450 KB).")
@@ -72,13 +85,23 @@ object ChatAttachmentHelper {
                     )
                 )
             } else {
-                val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: return@withContext AttachmentResult.Error("No s'ha pogut llegir el fitxer seleccionat.")
-                if (rawBytes.size > MAX_CHAT_FILE_BYTES) {
-                    return@withContext AttachmentResult.Error(
-                        "Aquest fitxer ocupa ${formatSize(rawBytes.size)} i supera el límit de 450 KB del xat gratuït. Tria un document més lleuger o una imatge (Firebase Storage es pot activar manualment a la consola per a fitxers grans)."
-                    )
-                }
+                val rawBytes = resolver.openInputStream(uri)?.use { input ->
+                    val buffer = ByteArrayOutputStream()
+                    val chunk = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(chunk)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_CHAT_FILE_BYTES) {
+                            return@withContext AttachmentResult.Error(
+                                "Aquest fitxer supera el límit de 450 KB del xat gratuït. Tria un document més lleuger o una imatge (Firebase Storage es pot activar manualment a la consola per a fitxers grans)."
+                            )
+                        }
+                        buffer.write(chunk, 0, read)
+                    }
+                    buffer.toByteArray()
+                } ?: return@withContext AttachmentResult.Error("No s'ha pogut llegir el fitxer seleccionat.")
                 val b64 = Base64.encodeToString(rawBytes, Base64.NO_WRAP)
                 AttachmentResult.Success(
                     EncodedAttachment(
@@ -98,9 +121,13 @@ object ChatAttachmentHelper {
 
     fun decodeImageBitmap(base64: String): Bitmap? {
         if (base64.isBlank()) return null
+        val cacheKey = "${base64.length}_${base64.hashCode()}"
+        chatBitmapCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return it }
         return runCatching {
             val bytes = Base64.decode(base64, Base64.NO_WRAP)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { bmp ->
+                chatBitmapCache.put(cacheKey, bmp)
+            }
         }.getOrNull()
     }
 
@@ -112,6 +139,7 @@ object ChatAttachmentHelper {
     ): Result<Unit> {
         return runCatching {
             val dir = File(context.cacheDir, "shared_attachments").apply { mkdirs() }
+            dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
             val safeName = fileName.replace(Regex("[^a-zA-Z0-9._\\-]"), "_").ifBlank { "fitxer" }
             val outFile = File(dir, safeName)
             val bytes = Base64.decode(base64, Base64.NO_WRAP)

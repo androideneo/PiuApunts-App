@@ -1,10 +1,10 @@
 package com.example.data.model
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Backpack
+import com.example.ui.theme.Backpack
 import androidx.compose.material.icons.rounded.Create
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.MenuBook
+import com.example.ui.theme.Lightbulb
+import com.example.ui.theme.MenuBook
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 

@@ -40,6 +40,8 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.memory.MemoryCache
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.MascotCatalog
@@ -54,20 +56,36 @@ enum class MascotMood {
     LOADING
 }
 
+private object PiuGifLoaderHolder {
+    @Volatile
+    private var instance: ImageLoader? = null
+
+    fun get(context: android.content.Context): ImageLoader {
+        return instance ?: synchronized(this) {
+            instance ?: ImageLoader.Builder(context.applicationContext)
+                .components {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        add(ImageDecoderDecoder.Factory())
+                    } else {
+                        add(GifDecoder.Factory())
+                    }
+                }
+                .memoryCache {
+                    MemoryCache.Builder(context.applicationContext)
+                        .maxSizePercent(0.10)
+                        .build()
+                }
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .build()
+                .also { instance = it }
+        }
+    }
+}
+
 @Composable
 fun rememberGifImageLoader(): ImageLoader {
     val context = LocalContext.current
-    return remember(context) {
-        ImageLoader.Builder(context)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(ImageDecoderDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
-                }
-            }
-            .build()
-    }
+    return remember(context) { PiuGifLoaderHolder.get(context) }
 }
 
 /** GameMaker-style multiplicative image_blend ColorFilter (white = no tint). */
