@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authenticated student profile and cloud-synced study progress. Contains PII (email) and is strictly isolated to the owning UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the account owner" },
+        "email": { "type": "string", "description": "Verified account email address" },
+        "firstName": { "type": "string", "description": "Student first name" },
+        "lastName": { "type": "string", "description": "Student last name" },
+        "displayName": { "type": "string", "description": "Publicly shown student display name" },
+        "level": { "type": "string", "description": "Current academic course level" },
+        "school": { "type": "string", "description": "Educational center name" },
+        "municipality": { "type": "string", "description": "Municipality name" },
+        "comarca": { "type": "string", "description": "Comarca name" },
+        "selectedSubjectsCsv": { "type": "string", "description": "Pipe-delimited list of selected subjects" },
+        "points": { "type": "integer", "description": "Accumulated gamification points" },
+        "streakDays": { "type": "integer", "description": "Consecutive study days streak" },
+        "completedActivitiesToday": { "type": "integer", "description": "Completed study activities today" },
+        "dailyGoalTarget": { "type": "integer", "description": "Daily goal target count" },
+        "weeklyActivityCsv": { "type": "string", "description": "Comma-separated 7-day activity counts" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp written with FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "email", "firstName", "lastName", "displayName", "level", "school", "points", "streakDays", "completedActivitiesToday", "dailyGoalTarget", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public classmate directory entry with zero PII (no email/address/birthDate). Enables classmate discovery and challenge invitations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the student" },
+        "displayName": { "type": "string", "description": "Display name shown to classmates" },
+        "initials": { "type": "string", "description": "2-letter avatar initials" },
+        "level": { "type": "string", "description": "Course level label" },
+        "school": { "type": "string", "description": "School name" },
+        "points": { "type": "integer", "description": "Total points" },
+        "streakDays": { "type": "integer", "description": "Current streak days" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last sync timestamp written with FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "initials", "level", "school", "points", "streakDays", "updatedAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friendship link or invitation between two classmates.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toName": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Exactly 2 UIDs: [fromUid, toUid]" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "fromName", "toUid", "toName", "memberUids", "status", "createdAt", "updatedAt"]
+    },
+    "DailyChallenge": {
+      "title": "DailyChallenge",
+      "description": "Immutable daily quiz generated once per day with AI (Firebase AI Logic) and shared by all students for that dateKey.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "yyyy-MM-dd identifier" },
+        "subjectId": { "type": "string" },
+        "topicTitle": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "questions": { "type": "array", "description": "Bounded list of up to 10 quiz question maps" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "subjectId", "topicTitle", "createdByUid", "questions", "createdAt"]
+    },
+    "DailySubmission": {
+      "title": "DailySubmission",
+      "description": "Student's single daily challenge result for the leaderboard.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "score": { "type": "integer" },
+        "total": { "type": "integer" },
+        "timeSec": { "type": "integer" },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "userId", "displayName", "score", "total", "timeSec", "submittedAt"]
+    },
+    "FriendChallenge": {
+      "title": "FriendChallenge",
+      "description": "Real-time head-to-head challenge duel between two classmates.",
+      "type": "object",
+      "properties": {
+        "creatorId": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "opponentId": { "type": "string" },
+        "opponentName": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Exactly 2 UIDs" },
+        "subjectId": { "type": "string" },
+        "topicTitle": { "type": "string" },
+        "challengeDateKey": { "type": "string" },
+        "questions": { "type": "array", "description": "Bounded list of up to 10 quiz question maps" },
+        "status": { "type": "string", "enum": ["pending", "active", "finished", "declined"] },
+        "creatorCompleted": { "type": "integer" },
+        "creatorCorrect": { "type": "integer" },
+        "creatorTimeSec": { "type": "integer" },
+        "creatorFinished": { "type": "boolean" },
+        "opponentCompleted": { "type": "integer" },
+        "opponentCorrect": { "type": "integer" },
+        "opponentTimeSec": { "type": "integer" },
+        "opponentFinished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorId", "creatorName", "opponentId", "opponentName", "memberUids", "subjectId", "topicTitle", "questions", "status", "creatorCompleted", "creatorCorrect", "creatorTimeSec", "creatorFinished", "opponentCompleted", "opponentCorrect", "opponentTimeSec", "opponentFinished", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Direct 1:1 classmate conversation metadata.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Exactly 2 sorted UIDs" },
+        "memberNames": { "type": "object", "description": "Map of uid to displayName" },
+        "lastMessage": { "type": "string" },
+        "lastMessageSenderId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "memberNames", "lastMessage", "lastMessageSenderId", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Immutable chat message or small inline file/image attachment (Base64 <= 650,000 chars for ~450KB raw files).",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array", "description": "Denormalized pair of chat member UIDs" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["text", "image", "file", "challenge_invite"] },
+        "attachmentName": { "type": "string" },
+        "attachmentMimeType": { "type": "string" },
+        "attachmentSizeBytes": { "type": "integer" },
+        "attachmentDataBase64": { "type": "string" },
+        "challengeId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "senderId", "senderName", "text", "messageType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-only private profile containing email and synced progress"
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII public classmate directory card"
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Friend invitations and accepted classmate links"
+    },
+    "/dailyChallenges/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyChallenge" },
+      "description": "Shared daily AI-generated challenge quiz (immutable per day)"
+    },
+    "/dailyChallenges/{dateKey}/submissions/{userId}": {
+      "schema": { "$ref": "#/entities/DailySubmission" },
+      "description": "Daily challenge leaderboard entries"
+    },
+    "/challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/FriendChallenge" },
+      "description": "Live head-to-head multiplayer duels between two classmates"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Direct 1:1 classmate chat room metadata"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages and inline file/image attachments inside a chat room"
+    }
+  }
+}

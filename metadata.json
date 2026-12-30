@@ -1,0 +1,6 @@
+{
+  "name": "PiuApunts",
+  "description": "Plataforma educativa en català per a estudiants d'ESO que combina organització acadèmica, estudi amb IA a partir dels apunts reals i gamificació.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

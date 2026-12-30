@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">PiuApunts</string>
+    <string name="widget_streak_label">PiuApunts · Ratxa i recordatoris</string>
+    <string name="widget_streak_desc">Mostra la teva ratxa d\'estudi, punts i proper recordatori.</string>
+    <string name="widget_homework_label">PiuApunts · Calendari de deures</string>
+    <string name="widget_homework_desc">Mostra les properes entregues, deures i exàmens.</string>
+</resources>

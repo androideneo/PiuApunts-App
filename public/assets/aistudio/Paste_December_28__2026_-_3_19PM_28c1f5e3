@@ -1,0 +1,1039 @@
+Prompt 1:
+Create a complete, modern, responsive educational application called PiuApunts. It must look and feel like a real, established educational platform that has been operating successfully for one year.
+IMPORTANT LANGUAGE REQUIREMENT:
+The entire user interface MUST be written in Catalan (Català, Catalonia). This includes every navigation menu, page title, button, label, notification, placeholder, sample text, setting, error message, calendar entry and popup. Do not use English or Spanish for any visible interface text. The instructions in this prompt are in English, but the application itself must be entirely in Catalan.
+1. APP CONCEPT AND PURPOSE
+PiuApunts is an educational platform designed for secondary school students in Catalonia.
+Its purpose is to bring together:
+School subjects and study materials.
+Class notes and documents.
+Homework and deadlines.
+An AI-inspired study assistant.
+Personalized revision and quizzes.
+Daily challenges, points, achievements and motivation.
+The central idea is that PiuApunts helps students understand what they need to study, organize their schoolwork and improve through short daily learning activities.
+The application should feel like a combination of a modern school platform, a personal study organizer and a friendly gamified learning app.
+The target audience is teenagers, approximately 12–18 years old. The design must look professional, modern, friendly and engaging, but NOT childish.
+2. VISUAL IDENTITY AND DESIGN SYSTEM
+Brand name: PiuApunts.
+Logo and mascot:
+Create a friendly yellow chick mascot. Its head should have a small book-shaped hat, representing learning and education. The chick should be simple, memorable, expressive and suitable for use as an app icon, profile decoration and achievement mascot.
+Visual style:
+Modern SaaS dashboard design.
+Clean and organized layouts.
+Rounded cards and buttons.
+Soft shadows and subtle borders.
+Good spacing between elements.
+Clear visual hierarchy.
+Easy-to-read typography.
+Friendly illustrations and small icons.
+Avoid excessive decoration and unnecessary gradients.
+Suggested color palette:
+Main background: warm off-white (#F7F7F2).
+Primary color: dark navy blue (#26364A).
+Main brand accent: cheerful yellow (#F5C84C).
+Secondary accent: soft turquoise (#55B8A7).
+Secondary backgrounds: light blue, pale yellow and very light grey.
+Main text: dark navy.
+Secondary text: muted grey.
+Use a consistent modern font such as Inter or Poppins.
+Use yellow to highlight important actions, progress and the mascot. Use navy for navigation and primary text. Use turquoise for positive progress indicators and completed activities.
+The interface must be visually consistent across every screen.
+3. RESPONSIVE LAYOUT
+Create a responsive interface that works well on desktop, tablets and Android phones.
+Desktop layout:
+A fixed vertical sidebar on the left.
+Main content area in the center.
+Optional right-side panels for reminders, daily goals or upcoming activities.
+Top bar containing the page title, search button, notification bell and user profile.
+Mobile layout:
+A compact top bar with the PiuApunts logo and profile avatar.
+A bottom navigation bar with icons and Catalan labels.
+Cards arranged vertically.
+Buttons large enough to tap comfortably.
+No horizontal scrolling.
+Adapt dashboards, calendars and lists to narrow screens.
+The experience should resemble an installable mobile application, not simply a basic website.
+4. MAIN NAVIGATION MENU
+Create these navigation options in Catalan, with clear icons:
+Inici
+Assignatures
+Calendari
+Estudi IA
+Reptes
+The user profile should be accessible from the avatar in the top-right corner.
+On desktop, show these options in the left sidebar. On mobile, use a bottom navigation bar.
+The currently selected section must be visually highlighted.
+5. SCREENS AND PAGE DETAILS
+Create the following connected screens.
+SCREEN 1 — WELCOME AND LOGIN
+Page name: Benvingut/da a PiuApunts
+Create a welcoming login screen with:
+PiuApunts logo and chick mascot.
+Main heading: "Aprendre cada dia, al teu ritme."
+Subtitle: "Organitza els teus apunts, descobreix què necessites repassar i supera nous reptes."
+Email input: "Correu electrònic".
+Password input: "Contrasenya".
+Checkbox: "Recorda'm".
+Text link: "Has oblidat la contrasenya?"
+Main button: "Inicia la sessió".
+Secondary button: "Crea un compte".
+A demonstration access button: "Entrar a la demostració".
+The demonstration button should be visually prominent and should lead to the main dashboard if navigation actions can be configured.
+SCREEN 2 — HOME DASHBOARD
+Page name: Inici
+This is the most important screen. Make it visually impressive and detailed.
+Top section:
+Greeting: "Bon dia, Laia!"
+Subtitle: "Preparada per aprendre alguna cosa nova avui?"
+User avatar and notification bell.
+Main dashboard cards:
+A. DAILY PROGRESS CARD
+Title: "El teu progrés".
+Show a progress bar.
+Example: "Objectiu diari: 2 de 3 activitats completades".
+Show a small chick mascot celebrating progress.
+B. DAILY CHALLENGE CARD
+Title: "Repte d'avui".
+Example: "Repasa 10 minuts de matemàtiques".
+Reward: "+30 punts".
+Main button: "Comença el repte".
+C. SUBJECTS CARD
+Title: "Les meves assignatures".
+Display subject cards for:
+Matemàtiques.
+Llengua catalana.
+Llengua castellana.
+Anglès.
+Ciències socials.
+Biologia i geologia.
+Each card should have a distinctive icon, a small progress indicator and a button or clickable area to open the subject.
+D. UPCOMING TASKS
+Title: "Tasques pendents".
+Show example tasks with subject, task description and due date.
+Include a button: "Veure totes les tasques".
+E. QUICK ACCESS
+Create shortcut buttons:
+"Consultar apunts".
+"Crear un resum".
+"Practicar amb un test".
+"Veure el calendari".
+F. WEEKLY STATISTICS
+Title: "La teva activitat".
+Show a simple weekly activity chart.
+Display completed activities and accumulated points.
+Use realistic-looking demonstration numbers.
+SCREEN 3 — SUBJECTS
+Page name: Assignatures
+Create a page that displays all the student's subjects in an organized grid on desktop and a vertical list on mobile.
+Include:
+Page heading: "Les meves assignatures".
+Search field: "Cerca una assignatura...".
+Filter button: "Filtrar".
+Subject cards for Matemàtiques, Llengua catalana, Llengua castellana, Anglès, Ciències socials, Biologia i geologia and Tecnologia.
+Each subject card should show:
+Subject icon.
+Subject name.
+Number of topics.
+Number of notes or documents.
+A small progress bar.
+Button: "Entrar".
+Clicking a subject card should open its subject detail page.
+SCREEN 4 — SUBJECT DETAILS
+Page example: Matemàtiques
+Create a detailed subject page.
+At the top:
+Back button: "Tornar".
+Subject title: "Matemàtiques".
+Subtitle: "Organitza els teus temes i prepara't per als pròxims exàmens."
+Subject progress indicator.
+Create three tabs:
+"Temes".
+"Apunts".
+"Tasques".
+Topics should appear as expandable cards, for example:
+Polinomis.
+Equacions.
+Proporcionalitat.
+Funcions.
+Geometria.
+Each topic card should display:
+Topic name.
+Short description.
+Completion percentage.
+Button: "Veure tema".
+Add a materials section with example PDF and document cards.
+Each material should show:
+Document icon.
+File name.
+Date added.
+Button: "Obrir".
+Add a button:
+"Generar material d'estudi".
+SCREEN 5 — NOTES AND MATERIAL VIEWER
+Page name: Apunts
+Create a document-reading interface.
+Show a sample document:
+Title: "Tema 3 — Polinomis"
+Include realistic educational sample text, organized into headings and short paragraphs. Add a few mathematical examples.
+At the top, include:
+Back button: "Tornar als temes".
+Document name.
+Bookmark icon.
+Three-dot options menu.
+At the bottom or in a side panel, include quick action buttons:
+"Generar resum".
+"Crear esquema".
+"Fer targetes".
+"Practicar amb un test".
+The layout should resemble a real study-material viewer.
+SCREEN 6 — AI STUDY ASSISTANT
+Page name: Estudi IA
+This is one of the most important and visually distinctive parts of PiuApunts.
+Create a modern AI-inspired study assistant interface.
+At the top:
+Title: "El teu assistent d'estudi".
+Subtitle: "Transforma els teus apunts en eines per aprendre millor."
+Friendly chick mascot with a book-shaped hat.
+Create a selection panel:
+Dropdown: "Tria una assignatura".
+Dropdown: "Tria un tema".
+Material selector: "Selecciona els teus apunts".
+Then display five large tool cards:
+RESUMS
+Description: "Converteix els teus apunts en resums clars i ordenats."
+Button: "Crear resum".
+ESQUEMES
+Description: "Organitza les idees principals visualment."
+Button: "Crear esquema".
+MAPES CONCEPTUALS
+Description: "Connecta els conceptes més importants."
+Button: "Crear mapa".
+TARGETES D'ESTUDI
+Description: "Practica amb preguntes i respostes."
+Button: "Crear targetes".
+TESTS
+Description: "Comprova què has après amb preguntes interactives."
+Button: "Generar test".
+Add a demonstration notice in small text:
+"Contingut de demostració: les eines d'intel·ligència artificial es mostren mitjançant exemples."
+Create an attractive, organized layout with cards and small illustrative icons.
+SCREEN 7 — GENERATED STUDY RESOURCE
+Page name: Resum generat
+Create an example screen showing the result of an AI-generated study summary.
+Example title:
+"Resum: Els polinomis"
+Include:
+Short introduction.
+Main concepts.
+Important definitions.
+Mathematical examples.
+Key ideas highlighted in colored information cards.
+Include action buttons:
+"Descarregar".
+"Desar als meus apunts".
+"Crear un test".
+"Tornar".
+The screen should look like an intelligent study tool has generated a useful resource from the student's notes.
+Use realistic demonstration content, not Lorem Ipsum.
+SCREEN 8 — INTERACTIVE QUIZ
+Page name: Practica
+Create an interactive quiz interface.
+At the top:
+Title: "Posa't a prova".
+Subject: "Matemàtiques".
+Topic: "Polinomis".
+Progress indicator: "Pregunta 1 de 5".
+Show one question per screen with four answer options displayed as selectable cards.
+Example question:
+"Quin és el resultat de sumar 3x² + 2x i 5x² - x?"
+Options:
+A. 8x² + x
+B. 8x² + 3x
+C. 2x² + x
+D. 15x² - 2x
+Include buttons:
+"Comprovar resposta".
+"Següent pregunta".
+"Sortir del test".
+Show visual feedback for correct and incorrect answers if possible.
+SCREEN 9 — QUIZ RESULTS AND PERSONALIZED REVISION
+Page name: Resultats
+Create a results dashboard after a completed quiz.
+Include:
+Large score indicator.
+Example result: "4 de 5 respostes correctes".
+Friendly chick mascot celebrating.
+Message: "Molt bé! Continua practicant per millorar encara més."
+Create two sections:
+A. "El que ja domines"
+Show concepts where the student answered correctly.
+B. "Cal repassar"
+Show concepts where the student made mistakes.
+Include a personalized recommendation:
+"Et recomanem repassar les operacions amb polinomis abans de continuar."
+Buttons:
+"Tornar a practicar".
+"Veure els apunts".
+"Anar a l'inici".
+SCREEN 10 — CALENDAR AND TASK MANAGEMENT
+Page name: Calendari
+Create a clean calendar and school task management screen.
+Top:
+Heading: "El meu calendari".
+Month selector.
+Buttons: "Avui", "Setmana", "Mes".
+Display a calendar with example assignments and tests.
+Below the calendar, create a task list titled:
+"Pròximes tasques".
+Each task card should show:
+Task title.
+Subject.
+Due date.
+Status label: "Pendent", "En curs" or "Completada".
+Create buttons:
+"Afegir tasca".
+"Filtrar tasques".
+"Veure detalls".
+For a task detail page or popup, include:
+Task title.
+Description.
+Subject.
+Due date.
+Button: "Marcar com a completada".
+SCREEN 11 — CHALLENGES AND GAMIFICATION
+Page name: Reptes
+Make this screen fun, motivating and visually attractive.
+Main heading:
+"Cada dia és una nova oportunitat!"
+Show:
+Current streak: "5 dies seguits".
+Total points: "1.250 punts".
+Level: "Explorador del coneixement".
+Progress to next level.
+Display a large chick mascot with different expressions.
+Create three sections:
+A. "Reptes diaris"
+Example challenges:
+"Repasa 10 minuts".
+"Completa un test".
+"Organitza els teus apunts".
+Each challenge displays its reward and a completion indicator.
+B. "Reptes setmanals"
+Example:
+"Completa 5 activitats".
+"Estudia 3 assignatures diferents".
+"Aconsegueix 200 punts".
+C. "Assoliments"
+Create achievement badges such as:
+"Primers passos".
+"Una setmana constant".
+"Amant dels apunts".
+"Mestre dels tests".
+Include a section:
+"Convida un amic a superar un repte".
+Buttons:
+"Comença".
+"Reclama recompensa".
+"Veure tots els assoliments".
+Rewards should celebrate consistency, effort and improvement, not only perfect grades.
+SCREEN 12 — USER PROFILE AND SETTINGS
+Page name: El meu perfil
+Create a polished user profile page.
+Include:
+Profile picture or avatar.
+Example name: "Laia Martí".
+School level: "4t d'ESO".
+Short profile description.
+Total points.
+Completed activities.
+Current learning streak.
+Create settings sections:
+A. "El meu compte"
+"Editar perfil".
+"Canviar contrasenya".
+B. "Preferències"
+"Notificacions".
+"Idioma".
+"Accessibilitat".
+"Aparença".
+C. "Ajuda"
+"Centre d'ajuda".
+"Contactar amb nosaltres".
+"Sobre PiuApunts".
+Add a button:
+"Tancar la sessió".
+6. INTERACTIONS AND DEMONSTRATION FUNCTIONALITY
+This is a demonstration prototype, not a complete commercial platform.
+Do NOT create real backend services or external integrations.
+Use sample data and local demonstration states wherever possible.
+The prototype should simulate the main experience:
+Navigation between all screens.
+Clicking a subject opens its details.
+Opening a document displays example notes.
+Clicking "Crear resum" opens a pre-written summary.
+Clicking "Crear test" opens an example interactive quiz.
+Answering quiz questions displays correct or incorrect feedback.
+Completing a quiz opens the results screen.
+Completing a daily challenge updates its visual completion state if possible.
+Buttons on the calendar and task cards open relevant demonstration details.
+Profile and settings options should open their corresponding sections or demonstration popups.
+Use realistic example data throughout the application.
+All buttons should have a clear purpose. Where a real feature cannot be implemented, make it open a suitable demonstration screen, popup or sample result rather than leaving it visually meaningless.
+7. WHAT NOT TO IMPLEMENT
+Do NOT implement:
+Real AI services or AI API connections.
+Google Classroom synchronization.
+Real student accounts or authentication systems.
+Real advertisements.
+Paid plans, subscriptions or payment systems.
+Real push notification services.
+External databases or complex server infrastructure.
+These features are part of the future concept, but this version is only a visual and interactive demonstration.
+8. FINAL QUALITY REQUIREMENTS
+The result must look like a coherent, professional educational product, not a generic template.
+Prioritize:
+A beautiful and detailed home dashboard.
+A convincing AI study assistant screen.
+Subject and notes navigation.
+Interactive quiz screens.
+Gamification and the chick mascot.
+A polished Android mobile experience.
+Maintain the same visual identity, colors, typography, icons, spacing and Catalan terminology across all screens.
+Use Catalan accents and spelling correctly.
+Make PiuApunts feel like a real educational platform that students would genuinely want to use every day.
+Create a connected multi-screen application prototype, not just a single landing page.
+Prompt 2:
+PIUAPUNTS — COMPLETE APP IMPROVEMENT AND DEVELOPMENT
+I want you to significantly improve and expand my existing FlutterFlow project, PiuApunts.
+IMPORTANT: Do not start over or replace the entire application. First inspect the existing project, understand its current pages, navigation, components and data structure, and then improve it while preserving everything that already works.
+This is an educational platform prototype intended to look and behave as closely as possible to a real, fully developed application. Although it is still a prototype, I want as many features as possible to work interactively.
+The application should feel like a real product that students have been using for months, with personalized information, uploaded school materials, completed activities, progress history and a consistent user experience.
+1. LANGUAGE AND GENERAL REQUIREMENTS
+The entire application interface MUST be in Catalan (Català, Catalonia).
+This includes:
+Navigation menus.
+Page titles.
+Buttons.
+Forms.
+Notifications.
+Settings.
+Error messages.
+Loading messages.
+Dialogues and confirmation windows.
+Calendar entries.
+AI assistant interface.
+Sample educational content.
+Registration and login screens.
+Do not use English or Spanish in the visible application interface.
+Use correct Catalan spelling, grammar and accents.
+The application must be responsive and support:
+Android mobile phones.
+Tablets.
+Desktop computers.
+Landscape orientation.
+Portrait orientation.
+Do not lock the application to portrait mode. Adapt the layout intelligently when the device is rotated.
+2. BRAND IDENTITY AND CHICK MASCOT
+The application is called PiuApunts.
+Its main mascot is a friendly yellow chick wearing a small book-shaped hat.
+I have uploaded several images of the PiuApunts chick, including different expressions and animations.
+Use my uploaded chick images as the official mascot assets.
+Requirements:
+Replace the generic chick currently used throughout the application.
+Use the exact uploaded character designs.
+Match different expressions and animations to different situations.
+Use the happy chick when completing activities.
+Use the thinking chick in the AI assistant.
+Use the neutral chick in normal dashboard situations.
+Use celebratory animations when earning achievements.
+Use an encouraging expression when a student makes a mistake.
+Use appropriate loading animations when generating study resources.
+Do not randomly generate a completely different mascot.
+The chick must have a consistent appearance throughout the entire application.
+If an uploaded animation cannot be used directly, use the closest supplied image and create subtle transitions without changing the character's original appearance.
+3. VISUAL DESIGN AND USER EXPERIENCE
+Improve the entire visual design.
+I want a polished, modern educational application, not a generic template.
+Design characteristics:
+Modern educational SaaS interface.
+Clean and organized layouts.
+Rounded cards.
+Soft shadows.
+Consistent spacing.
+Modern typography.
+Smooth transitions.
+Clear visual hierarchy.
+Attractive icons.
+Well-organized information.
+Subtle animations and interactive feedback.
+Keep the PiuApunts visual identity.
+Suggested colors:
+Main background: #F7F7F2.
+Primary navy: #26364A.
+Brand yellow: #F5C84C.
+Secondary turquoise: #55B8A7.
+Light blue and pale yellow for secondary cards.
+Dark navy for text.
+Improve the existing components rather than applying a completely unrelated visual style.
+Responsive design and overflow corrections
+There are currently problems with some text extending outside its cards and containers.
+Fix these throughout the application.
+Requirements:
+No text should overflow its container.
+Long titles must wrap onto multiple lines when necessary.
+Buttons must resize correctly.
+Cards must adapt to different screen sizes.
+Use scrollable content when needed.
+Avoid fixed heights that cut off text.
+Respect device safe areas.
+Avoid overlapping navigation bars and content.
+Ensure all icons and buttons remain accessible.
+Test the interface in small Android screens, larger phones, tablets and desktop layouts.
+In landscape mode, reorganize the content into wider layouts instead of simply stretching the portrait design.
+4. USER ACCOUNTS AND AUTHENTICATION
+Remove the current demonstration login option.
+The login screen must only display:
+Email input: "Correu electrònic".
+Password input: "Contrasenya".
+Button: "Inicia la sessió".
+Link: "Has oblidat la contrasenya?"
+Registration link: "No tens compte? Registra't".
+Do not display a public "Enter demonstration" button.
+Authorized accounts
+For this prototype, restrict account creation and access to the following authorized school email addresses:
+reinaldo_puente_e23@savi.cat
+alitson_ponce_e23@savi.cat
+eric_cid_e23@savi.cat
+mariandrea_marquez_e24@savi.cat
+Implement an email allowlist.
+Only these four email addresses should be eligible to create or access an account in this prototype.
+If someone enters an unauthorized email address, show a clear Catalan message:
+"Aquest correu electrònic no està autoritzat per utilitzar aquesta versió de PiuApunts."
+Each authorized email must only be registered once.
+Use FlutterFlow's supported authentication system or Firebase Authentication if configured.
+Do not hardcode passwords in the interface, source code, client-side database or public configuration. Each account must have its own credentials, configured securely through the authentication provider.
+Provide appropriate validation for incorrect passwords, missing fields, duplicate accounts and invalid email addresses.
+Reinaldo's existing account
+Create or preserve a preconfigured account with the following profile:
+Full name: Reinaldo Puente Quintana.
+Email: reinaldo_puente_e23@savi.cat.
+Education level: 4t d'ESO.
+School: Institut Salvador Vilaseca.
+Municipality: Reus.
+Comarca: Baix Camp.
+Province: Tarragona.
+Region: Catalunya.
+This account should already contain some sample activity history and educational materials, so it looks like an account that has been used for several days.
+Example demonstration data:
+Study streak: 6 consecutive days.
+Accumulated points: 850.
+Several completed activities.
+Some completed daily challenges.
+Some saved notes.
+Some generated summaries.
+Some completed quizzes.
+Upcoming homework assignments.
+These values are initial demonstration data and should be editable through the application.
+Do not use the name Laia anywhere in the application. Personalize the entire experience for Reinaldo.
+The other three authorized users should be able to register and create their own profiles.
+5. REGISTRATION PROCESS
+Create a complete multi-step registration process.
+It should be visually attractive, easy to understand and include a progress indicator showing the current registration step.
+All visible text must be in Catalan.
+Step 1 — Personal information
+Fields:
+Nom.
+Cognoms.
+Correu electrònic.
+Data de naixement.
+Optional profile picture.
+Do not require unnecessary personal information. Since this prototype is designed for secondary school students, exact birth dates should only be stored when genuinely necessary and handled appropriately.
+Step 2 — Education information
+Fields:
+Curs actual.
+Etapa educativa.
+Centre educatiu.
+Tipus de centre.
+Include educational options such as:
+1r d'ESO.
+2n d'ESO.
+3r d'ESO.
+4t d'ESO.
+1r de Batxillerat.
+2n de Batxillerat.
+Cicles Formatius.
+Allow users to search for their school or enter it manually if it is not listed.
+Step 3 — Location
+Create hierarchical location selectors.
+Available levels:
+Comunitat autònoma.
+Província.
+Comarca.
+Municipi.
+Use Catalunya and its provinces as available options.
+For Tarragona, include comarques such as:
+Baix Camp.
+Tarragonès.
+Alt Camp.
+Baix Penedès.
+Priorat.
+Conca de Barberà.
+Ribera d'Ebre.
+Baix Ebre.
+Montsià.
+Terra Alta.
+For Baix Camp, include municipalities such as:
+Reus.
+Cambrils.
+Mont-roig del Camp.
+Riudoms.
+La Selva del Camp.
+Vandellòs i l'Hospitalet de l'Infant.
+Riudecanyes.
+Botarell.
+Almoster.
+Castellvell del Camp.
+Les Borges del Camp.
+Montbrió del Camp.
+Vinyols i els Arcs.
+The municipality list should depend on the selected comarca.
+Step 4 — School subjects
+Allow students to select the subjects they currently study.
+For an ESO student, include:
+Matemàtiques.
+Llengua catalana.
+Llengua castellana.
+Anglès.
+Ciències socials.
+Biologia i geologia.
+Tecnologia.
+Educació física.
+Física i química.
+Altres assignatures optatives.
+Allow students to add or remove subjects later.
+Step 5 — Finish registration
+Show a summary of the information entered.
+Button:
+"Crear el meu compte".
+After successful registration, automatically open the personalized home dashboard.
+Do not reset the registration process when navigating backwards.
+6. MAIN NAVIGATION
+Improve the existing navigation and make it consistent across every screen.
+On mobile, use a bottom navigation bar with:
+Inici.
+Assignatures.
+Tasques.
+Estudi IA.
+Perfil.
+On desktop, use a left sidebar.
+Add a clear active state for the currently selected section.
+Swipe navigation
+I want to navigate between the main application sections by swiping horizontally on mobile.
+Implement smooth swipe gestures using a PageView or an equivalent FlutterFlow-supported component.
+Requirements:
+Swiping left moves to the next main section.
+Swiping right moves to the previous main section.
+The bottom navigation updates automatically.
+The user can also navigate using the navigation buttons.
+Do not interfere with scrolling vertically inside lists, documents or chat conversations.
+Nested pages should not accidentally trigger navigation to another main section.
+7. HOME DASHBOARD
+Improve the home dashboard and personalize it for Reinaldo.
+Greeting:
+"Bon dia, Reinaldo!"
+Subtitle:
+"Preparat per continuar aprenent?"
+Include the following sections:
+Personal progress
+Current study streak.
+Accumulated points.
+Current level.
+Daily objective progress.
+Weekly activity chart.
+Subjects
+Display the student's subjects with:
+Subject icon.
+Subject name.
+Progress percentage.
+Number of notes.
+Number of pending activities.
+Pending homework
+Create a card called:
+"Tasques pendents".
+Display:
+Task title.
+Subject.
+Due date.
+Priority.
+Completion status.
+Add a button:
+"Veure totes les tasques".
+Daily challenge
+Display:
+"Repte d'avui".
+Example:
+"Repasa 10 minuts de matemàtiques."
+Reward:
+"+30 punts".
+Button:
+"Comença el repte".
+Quick access
+Add shortcut cards:
+"Pujar apunts".
+"Crear un resum".
+"Practicar amb un test".
+"Consultar el calendari".
+"Parlar amb un professor".
+The dashboard must be visually rich without becoming cluttered.
+8. SUBJECTS AND EDUCATIONAL CONTENT
+Create a complete subject section.
+Every subject should have its own detailed page with:
+Subject overview.
+Topics.
+Notes.
+Uploaded documents.
+Summaries.
+Quizzes.
+Pending homework.
+Teacher contact.
+The subjects should be:
+Matemàtiques.
+Llengua catalana.
+Llengua castellana.
+Anglès.
+Ciències socials.
+Biologia i geologia.
+Tecnologia.
+Física i química.
+Summary and quiz for every subject
+I want every subject to have at least:
+One complete study summary.
+One interactive quiz.
+Several sample questions.
+A progress indicator.
+Do not leave some subjects empty.
+The summaries should have:
+A clear title.
+Organized sections.
+Important concepts.
+Definitions.
+Examples.
+Key ideas highlighted.
+Each quiz should contain 5–10 questions, with four possible answers whenever appropriate.
+Make the quizzes interactive:
+The user selects an answer.
+The application checks it.
+It displays feedback.
+The score updates.
+The next question appears.
+Results are displayed at the end.
+Use Catalan educational terminology and content suitable for 4t d'ESO.
+IMPORTANT: Use my uploaded school PDFs and documents as the primary source of educational material whenever they are available.
+Do not invent claims about the student's actual class notes.
+If no relevant document is available for a particular subject, create clearly marked sample educational content that can later be replaced with real class materials.
+9. UPLOADING AND MANAGING SCHOOL NOTES
+Create a complete section called:
+"Els meus apunts".
+The student must be able to upload files and keep them organized inside the application.
+Add:
+File upload button: "Pujar un document".
+Subject selector.
+Topic selector.
+File name.
+Upload date.
+File type.
+Search function.
+Filter by subject.
+Open file.
+Rename file.
+Delete file.
+Support common educational formats:
+PDF.
+DOCX.
+PPTX.
+TXT.
+JPG.
+PNG.
+Provide a suitable file picker and upload progress indicator.
+Allow students to upload several documents and assign each one to a subject.
+If possible, include a document preview inside the application.
+Do not claim that every possible file format can be processed by AI. Clearly identify unsupported formats.
+AI access to uploaded notes
+This is extremely important:
+Uploaded documents should be available as context for the AI assistant when the student asks questions about them.
+The intended workflow is:
+The student uploads a document.
+The student assigns it to a subject.
+The application stores the document and its metadata.
+Supported documents are processed to extract their text.
+The extracted content becomes available to the AI assistant.
+The student can ask questions about the document.
+The AI generates an answer based on its content.
+If document extraction or retrieval is not configured, do not pretend that the AI has read the file. Show an appropriate message explaining that the document cannot yet be processed.
+Use a suitable backend or document-processing service when necessary.
+10. GEMINI-POWERED AI STUDY ASSISTANT
+Integrate Google's Gemini model as the AI engine of the PiuApunts assistant.
+The assistant must appear as a native PiuApunts feature.
+Do not display the Gemini logo or use Gemini branding in the main interface unless the provider's current terms require disclosure.
+The interface should use:
+PiuApunts colors.
+PiuApunts chick mascot.
+PiuApunts chat design.
+Catalan labels.
+A clean conversational layout.
+Do not expose API keys in the application code or client-side configuration.
+Use a secure backend or a supported secure API integration, storing API credentials as protected secrets.
+AI assistant features
+The student should be able to:
+Ask questions about a specific subject.
+Ask questions about an uploaded document.
+Request explanations.
+Generate summaries.
+Generate outlines.
+Create flashcards.
+Generate practice questions.
+Ask for examples.
+Request simpler explanations.
+Ask follow-up questions.
+Add a subject selector and a document selector to the conversation.
+Suggested interface text:
+Title:
+"El teu assistent d'estudi"
+Subtitle:
+"Pregunta, repassa i aprèn al teu ritme."
+Input placeholder:
+"Escriu aquí la teva pregunta..."
+Suggested action buttons:
+"Generar resum".
+"Crear esquema".
+"Fer un test".
+"Explica-m'ho millor".
+AI answer quality
+The AI should:
+Prefer the student's uploaded materials when selected.
+Avoid inventing information from documents it cannot access.
+Explain concepts at a 4t d'ESO level when appropriate.
+Use Catalan by default.
+Identify the source document when possible.
+Admit uncertainty when information is insufficient.
+Avoid simply giving answers when an educational explanation would be more useful.
+Include loading animations using the PiuApunts chick.
+Allow the user to start new conversations and consult previous conversations.
+11. HOMEWORK AND TASK MANAGEMENT
+Create a dedicated section called:
+"Tasques".
+This section should contain:
+Pending tasks
+Show all incomplete school activities.
+Completed tasks
+Show activities already completed.
+Upcoming deadlines
+Show tasks ordered by their due dates.
+Every task should display:
+Task title.
+Subject.
+Description.
+Due date.
+Priority.
+Status.
+Add filters:
+"Totes".
+"Pendents".
+"En curs".
+"Completades".
+Allow users to:
+Create tasks.
+Edit tasks.
+Delete tasks.
+Mark tasks as completed.
+Open task details.
+Filter by subject.
+Sort by deadline.
+Use clear status colors and avoid overcrowding the interface.
+12. TEACHER COMMUNICATION
+Create a new section called:
+"Comunicació".
+The purpose is to allow students to communicate with teachers from different subjects.
+Create a list of conversations organized by subject.
+Examples:
+Professor/a de Matemàtiques.
+Professor/a de Llengua catalana.
+Professor/a d'Anglès.
+Professor/a de Ciències socials.
+Professor/a de Biologia i geologia.
+Do not invent real teachers' personal names.
+Each conversation should contain:
+Subject.
+Teacher role.
+Recent message preview.
+Date and time.
+Unread message indicator.
+Inside a conversation, include:
+Message history.
+Text input.
+Send button.
+Attachment button if supported.
+Use demonstration conversations and sample messages if no messaging backend exists.
+If real messaging is implemented, make sure users can only access conversations they are authorized to see.
+13. CALENDAR
+Create or improve the calendar.
+It should display:
+Upcoming exams.
+Homework deadlines.
+Study sessions.
+Completed activities.
+Include views:
+"Dia".
+"Setmana".
+"Mes".
+Allow the user to:
+Add an event.
+Edit an event.
+Delete an event.
+Open event details.
+Navigate between dates.
+Use realistic school-related sample events.
+14. GAMIFICATION AND ACHIEVEMENTS
+Improve the challenges and rewards section.
+Include:
+Daily challenges.
+Weekly challenges.
+Monthly goals.
+Current study streak.
+Total points.
+User level.
+Achievements.
+Mascot customization.
+Example achievements:
+"Primers passos".
+"Una setmana constant".
+"Amant dels apunts".
+"Mestre dels tests".
+"Sempre preparat".
+Make the chick mascot react to the student's progress.
+Rewards must encourage consistency, effort and personal improvement, not only high grades.
+Keep friend challenges optional.
+15. PROFILE AND SETTINGS
+Create a complete profile and settings section.
+User profile
+Display:
+Profile picture.
+Full name.
+Email.
+Education level.
+School.
+Municipality.
+Comarca.
+Subjects.
+Points.
+Current level.
+Study streak.
+Allow the user to edit personal and educational information.
+Settings
+Create a settings screen called:
+"Configuració".
+Include the following sections:
+Appearance
+"Mode clar".
+"Mode fosc".
+"Seguir el sistema".
+The dark mode must change the entire application, including cards, text, menus, inputs and navigation bars.
+Save the user's preference.
+Personalization
+Change profile picture.
+Customize the chick mascot.
+Change accent color if possible.
+Edit school information.
+Edit subjects.
+Edit educational level.
+Notifications
+Homework reminders.
+Upcoming exam reminders.
+Daily study reminders.
+Achievement notifications.
+Allow the user to enable or disable each option.
+Accessibility
+Text size.
+Reduced animations.
+Clear visual contrast.
+Account
+Edit profile.
+Change password.
+Privacy information.
+Log out.
+All settings must have meaningful interactions.
+16. ANIMATIONS AND TRANSITIONS
+Improve the existing animations across the entire application.
+Use smooth, subtle animations for:
+Page transitions.
+Opening cards.
+Button interactions.
+Progress bars.
+Achievement notifications.
+Quiz feedback.
+Mascot expressions.
+AI loading.
+Switching between light and dark mode.
+Avoid excessive animations that make the application slow or distracting.
+Use the supplied chick animations wherever possible.
+Respect accessibility preferences for reduced motion.
+17. DATA MANAGEMENT AND FUNCTIONAL BEHAVIOR
+I want the application to behave consistently.
+Do not create buttons that look functional but do nothing.
+Every important button must:
+Navigate to the appropriate page.
+Open a relevant dialogue.
+Trigger an action.
+Update the interface.
+Display a clear confirmation or error message.
+Keep the user's information persistent between sessions whenever the selected backend supports it.
+Use properly structured data for:
+Users.
+Subjects.
+Documents.
+Tasks.
+Quizzes.
+Quiz results.
+Study summaries.
+Teacher conversations.
+Achievements.
+Settings.
+Keep personal data separated between accounts.
+Do not allow one student to see another student's private documents, conversations or educational information.
+If a feature cannot be fully implemented with the current project configuration, create the appropriate interface and clearly identify the missing backend or integration requirements. Do not claim that something is working when it is only a visual simulation.
+18. FINAL ACCEPTANCE CHECKLIST
+Before considering the improvements complete, check all of the following:
+The application is entirely in Catalan.
+The generic chick has been replaced with my supplied mascot images.
+Reinaldo's account is personalized correctly.
+The other three authorized email addresses can register.
+Unauthorized emails cannot register.
+There is no demonstration login button.
+Every subject has a summary and an interactive quiz.
+Uploaded documents can be organized by subject.
+Supported documents can be used as AI context when document processing is configured.
+The Gemini-powered assistant uses PiuApunts branding in its interface.
+Students can communicate with teachers through the communication section.
+There is a dedicated homework management section.
+Calendar events can be viewed and managed.
+Dark mode works throughout the application.
+Main sections can be navigated using swipe gestures on mobile.
+The application works in portrait and landscape orientations.
+Text does not overflow cards or screen boundaries.
+Buttons and navigation elements have meaningful actions.
+User information and settings persist where supported.
+The existing project structure and working features have been preserved.
+Final objective:
+Transform the current PiuApunts project into a convincing, polished and highly interactive educational platform prototype.
+It should look like a real application designed for secondary school students in Catalonia, with a personalized student account, useful educational resources, AI-assisted learning, teacher communication, document management and gamification.
+Prioritize reliability, usability, consistent design and functional navigation over simply adding more visual elements.
+Do not remove existing working functionality while making these improvements.
+Prompt 3:
+Before making any changes, carefully read and analyze the ENTIRE 23 KB requirements block provided below. Do not skip, skim, summarize or ignore any section.
+Treat that complete block as the main specification for improving the existing PiuApunts application.
+Pay special attention to authentication, personalized accounts, uploaded documents, Gemini AI, educational content, teacher communication, animations and responsive design.
+Inspect all uploaded images and files, especially the different PiuApunts chick mascot animations, and use them as requested.
+Only after fully understanding ALL the instructions, implement the improvements carefully, preserving existing working features and avoiding incomplete or fake functionality.
+
+
