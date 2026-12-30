@@ -26,7 +26,9 @@ data class UserProfileEntity(
     val dailyGoalTarget: Int,
     val weeklyActivityCsv: String,
     val isPreseededSample: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val schoolLocation: String = "",
+    val lastActiveDateKey: String = ""
 ) {
     val fullName: String get() = "$firstName $lastName".trim()
     val selectedSubjects: List<String>
@@ -35,19 +37,21 @@ data class UserProfileEntity(
         get() = weeklyActivityCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.ifEmpty { listOf(0, 0, 0, 0, 0, 0, 0) }
     val userLevelTitle: String
         get() = when {
-            points < 250 -> "Aprenent curiós"
-            points < 600 -> "Organitzador constant"
-            points < 1000 -> "Explorador del coneixement"
-            points < 1600 -> "Estratega d'estudi"
-            else -> "Mestre PiuApunts"
+            points < 150 -> "Closca Novella"
+            points < 350 -> "Pollet Curiós"
+            points < 650 -> "Ploma Expert"
+            points < 1100 -> "Ocell Estratègic"
+            points < 1800 -> "Mestre PiuApunts"
+            else -> "Llegenda PiuApunts"
         }
     val nextLevelThreshold: Int
         get() = when {
-            points < 250 -> 250
-            points < 600 -> 600
-            points < 1000 -> 1000
-            points < 1600 -> 1600
-            else -> 2500
+            points < 150 -> 150
+            points < 350 -> 350
+            points < 650 -> 650
+            points < 1100 -> 1100
+            points < 1800 -> 1800
+            else -> 3000
         }
 }
 
@@ -119,7 +123,9 @@ data class AiMessageEntity(
     val subjectId: String?,
     val sourceDocName: String?,
     val usedDeepThinking: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val topicName: String = "General",
+    val cloudId: String? = null
 )
 
 @Entity(tableName = "teacher_messages")

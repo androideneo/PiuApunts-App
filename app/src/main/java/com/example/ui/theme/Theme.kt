@@ -37,7 +37,9 @@ data class PiuExtraColors(
     val cardBorder: Color,
     val isDark: Boolean,
     val reducedAnimations: Boolean,
-    val mascotFrameColor: Color
+    val mascotFrameColor: Color,
+    val selectedMascotId: String = "pollibro",
+    val mascotBlendColorArgb: Long = 0xFFFFFFFFL
 )
 
 val LocalPiuExtras = staticCompositionLocalOf {
@@ -79,6 +81,8 @@ fun PiuApuntsTheme(
     highContrast: Boolean = false,
     reducedAnimations: Boolean = false,
     mascotFrame: MascotFrameOption = MascotFrameOption.CREAM,
+    selectedMascotId: String = "pollibro",
+    mascotBlendColorArgb: Long = 0xFFFFFFFFL,
     content: @Composable () -> Unit
 ) {
     val darkTheme = when (themeMode) {
@@ -171,7 +175,9 @@ fun PiuApuntsTheme(
         },
         isDark = darkTheme,
         reducedAnimations = reducedAnimations,
-        mascotFrameColor = if (darkTheme) mascotFrame.color.copy(alpha = 0.28f) else mascotFrame.color
+        mascotFrameColor = if (darkTheme) mascotFrame.color.copy(alpha = 0.28f) else mascotFrame.color,
+        selectedMascotId = selectedMascotId,
+        mascotBlendColorArgb = mascotBlendColorArgb
     )
 
     CompositionLocalProvider(LocalPiuExtras provides extras) {

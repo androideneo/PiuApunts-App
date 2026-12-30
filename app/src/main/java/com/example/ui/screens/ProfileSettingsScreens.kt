@@ -36,11 +36,16 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +87,9 @@ import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
 import com.example.ui.components.PiuStatusChip
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LanguagePickerDialog
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.MascotFrameOption
@@ -100,6 +108,7 @@ fun ProfileScreen(
     onOpenCalendar: () -> Unit,
     onOpenCommunication: () -> Unit,
     onOpenChallenges: () -> Unit,
+    onOpenMascotShop: () -> Unit,
     onOpenSocial: () -> Unit,
     onOpenFriendChallenge: () -> Unit,
     onOpenPlans: () -> Unit,
@@ -108,6 +117,7 @@ fun ProfileScreen(
     onLogout: () -> Unit
 ) {
     val extras = LocalPiuExtras.current
+    val strings = LocalAppStrings.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -117,13 +127,20 @@ fun ProfileScreen(
         item {
             PiuCard(containerColor = extras.yellowSoft.copy(alpha = 0.9f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    PiuMascot(mood = MascotMood.HAPPY, size = 76.dp)
+                    Box(modifier = Modifier.clickable(onClick = onOpenMascotShop).testTag("profile_mascot_avatar")) {
+                        PiuMascot(mood = MascotMood.HAPPY, size = 80.dp)
+                    }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(user.fullName, style = MaterialTheme.typography.titleLarge, color = extras.onYellowSoft)
                         Text(user.email, style = MaterialTheme.typography.bodySmall, color = extras.onYellowSoft.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
                         Text("${user.level} · ${user.school}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = extras.onYellowSoft)
-                        Text("${user.municipality}, ${user.comarca} (${user.province})", style = MaterialTheme.typography.labelSmall, color = extras.onYellowSoft.copy(alpha = 0.8f))
+                        Text(
+                            if (user.schoolLocation.isNotBlank()) user.schoolLocation
+                            else "${user.municipality}, ${user.comarca} (${user.province})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = extras.onYellowSoft.copy(alpha = 0.8f)
+                        )
                         Spacer(Modifier.height(6.dp))
                         PiuStatusChip(
                             label = "Pla $currentPlanName (demo)",
@@ -144,36 +161,37 @@ fun ProfileScreen(
         }
 
         item {
-            Text("Espais ràpids", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.quickSpacesTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             PiuCard {
-                ProfileRow("Els meus apunts", "Puja i organitza documents", Icons.Rounded.Description, onOpenNotes)
-                ProfileRow("El meu calendari", "Exàmens, entregues i sessions", Icons.Rounded.CalendarMonth, onOpenCalendar)
-                ProfileRow("Comunicació amb professors", "Consultes per assignatura", Icons.Rounded.Forum, onOpenCommunication)
-                ProfileRow("Companys, xat i reptes", "Amics reals, arxius i test diari amb IA", Icons.Rounded.Groups, onOpenSocial, testTag = "open_social_row")
-                ProfileRow("Reptes i assoliments", "Constància, premis i mascota", Icons.Rounded.EmojiEvents, onOpenChallenges)
+                ProfileRow(strings.myNotesRow, "Puja i organitza documents", Icons.Rounded.Description, onOpenNotes)
+                ProfileRow(strings.myCalendarRow, "Exàmens, entregues i sessions", Icons.Rounded.CalendarMonth, onOpenCalendar)
+                ProfileRow(strings.teacherCommRow, "Consultes per assignatura", Icons.Rounded.Forum, onOpenCommunication)
+                ProfileRow(strings.socialRow, "Xat per correu (estil WhatsApp), arxius i duels", Icons.Rounded.Groups, onOpenSocial, testTag = "open_social_row")
+                ProfileRow("Mascotes i colors", "Desbloqueja PlumaGrafica, Borradog, Waka Paint i GATIA", Icons.Rounded.Palette, onOpenMascotShop, testTag = "open_mascot_shop_row")
+                ProfileRow(strings.challengesRow, "Constància, escuts de ratxa i premis", Icons.Rounded.EmojiEvents, onOpenChallenges)
                 ProfileRow("Duet local (demo)", "Reptes ràpids sense connexió", Icons.Rounded.Forum, onOpenFriendChallenge, testTag = "open_friend_challenge_row")
             }
         }
 
         item {
-            Text("Pla i projecte", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.planAndProjectTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             PiuCard {
-                ProfileRow("Plans i subscripcions", "Closca, Pollet, Gall, Familiar i Centres (demo)", Icons.Rounded.WorkspacePremium, onOpenPlans, testTag = "open_plans_row")
-                ProfileRow("Patrocinadors", "Marques fictícies de demostració", Icons.Rounded.Campaign, onOpenSponsors, testTag = "open_sponsors_row")
+                ProfileRow(strings.plansRow, "Closca, Pollet, Gall, Familiar i Centres (demo)", Icons.Rounded.WorkspacePremium, onOpenPlans, testTag = "open_plans_row")
+                ProfileRow(strings.sponsorsRow, "Marques fictícies de demostració", Icons.Rounded.Campaign, onOpenSponsors, testTag = "open_sponsors_row")
             }
         }
 
         item {
-            Text("Compte i preferències", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.accountTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             PiuCard {
-                ProfileRow("Configuració", "Mode fosc, accessibilitat i centre", Icons.Rounded.Settings, onOpenSettings, testTag = "open_settings_row")
-                ProfileRow("Sobre PiuApunts", "Equip, ODS 4/8/9/11 i projecte inJUè", Icons.Rounded.Info, onOpenAbout, testTag = "open_about_row")
+                ProfileRow(strings.settingsTitle, "Idioma, mode fosc, accessibilitat i centre", Icons.Rounded.Settings, onOpenSettings, testTag = "open_settings_row")
+                ProfileRow(strings.aboutRow, "Equip, ODS 4/8/9/11 i projecte inJUè", Icons.Rounded.Info, onOpenAbout, testTag = "open_about_row")
             }
         }
 
@@ -191,7 +209,7 @@ fun ProfileScreen(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Tancar la sessió")
+                Text(strings.logoutButton)
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -252,21 +270,33 @@ fun SettingsScreen(
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onTestStreakNotification: () -> Unit,
-    onUpdateProfile: (String, String, String, String, String, String, Set<String>) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onUpdateProfile: (String, String, String, String, String, String, String, Set<String>) -> Unit,
     onChangePassword: (String, String, (Boolean, String) -> Unit) -> Unit,
     onLogout: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val strings = LocalAppStrings.current
+    val currentLanguage = AppLanguage.fromCode(settings.languageCode)
     var showEditProfile by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelect = onLanguageChange,
+            onDismiss = { showLanguageDialog = false }
+        )
+    }
 
     if (showEditProfile) {
         EditProfileDialog(
             user = user,
             onDismiss = { showEditProfile = false },
-            onSave = { fn, ln, lv, sch, muni, com, subjs ->
-                onUpdateProfile(fn, ln, lv, sch, muni, com, subjs)
+            onSave = { fn, ln, lv, sch, loc, muni, com, subjs ->
+                onUpdateProfile(fn, ln, lv, sch, loc, muni, com, subjs)
                 showEditProfile = false
             }
         )
@@ -285,7 +315,7 @@ fun SettingsScreen(
             icon = { Icon(Icons.Rounded.PrivacyTip, contentDescription = null) },
             title = { Text("Privacitat i protecció de dades") },
             text = {
-                Text("PiuApunts està dissenyat per a estudiants. Quan inicies sessió amb Google, el teu progrés, companys, reptes i missatges de xat se sincronitzen de manera segura al núvol amb regles d'accés estrictes (només tu i els teus contactes hi accediu). El correu electrònic mai es mostra públicament a altres usuaris. Els anuncis i plans inclosos són demostracions fictícies sense pagaments reals.")
+                Text("PiuApunts està dissenyat per a estudiants. Quan inicies sessió amb Google, el teu progrés, companys, reptes, historial d'Estudi IA i missatges de xat se sincronitzen de manera segura al núvol amb regles d'accés estrictes (només tu i els teus contactes hi accediu). El correu electrònic mai es mostra públicament a altres usuaris. Els anuncis i plans inclosos són demostracions fictícies sense pagaments reals.")
             },
             confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("D'acord") } }
         )
@@ -298,7 +328,7 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Tornar") }
-                Text("Configuració", style = MaterialTheme.typography.titleLarge)
+                Text(strings.settingsTitle, style = MaterialTheme.typography.titleLarge)
             }
         }
 
@@ -307,12 +337,36 @@ fun SettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Language selector (9 languages incl. Arabic RTL)
+            item {
+                PiuCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Language, contentDescription = null, tint = LocalPiuExtras.current.iconAccent)
+                        Text(strings.languageSectionTitle, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        strings.languageSectionSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    ProfileRow(
+                        title = currentLanguage.nativeName,
+                        subtitle = if (currentLanguage.isRtl) strings.rtlBadge else "Català · Español · Galego · Euskara · Valencià · Aranès · EN · PT · AR",
+                        icon = Icons.Rounded.Language,
+                        onClick = { showLanguageDialog = true },
+                        testTag = "settings_language_row"
+                    )
+                }
+            }
+
             // Appearance
             item {
                 PiuCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Palette, contentDescription = null, tint = LocalPiuExtras.current.iconAccent)
-                        Text("Aparença", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.appearanceTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(Modifier.height(10.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -449,8 +503,8 @@ fun SettingsScreen(
                     Text("Compte", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     ProfileRow(
-                        title = "Canviar contrasenya",
-                        subtitle = "Actualitza el teu accés local",
+                        title = "Canviar contrasenya de PiuApunts",
+                        subtitle = "Actualitza o crea la teva contrasenya (núvol i dispositiu)",
                         icon = Icons.Rounded.Lock,
                         onClick = { showPasswordDialog = true }
                     )
@@ -494,12 +548,14 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 private fun EditProfileDialog(
     user: UserProfileEntity,
     onDismiss: () -> Unit,
-    onSave: (String, String, String, String, String, String, Set<String>) -> Unit
+    onSave: (String, String, String, String, String, String, String, Set<String>) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     var firstName by remember { mutableStateOf(user.firstName) }
     var lastName by remember { mutableStateOf(user.lastName) }
     var level by remember { mutableStateOf(user.level) }
     var school by remember { mutableStateOf(user.school) }
+    var schoolLocation by remember { mutableStateOf(user.schoolLocation) }
     var comarca by remember { mutableStateOf(user.comarca) }
     var municipality by remember { mutableStateOf(user.municipality) }
     var selectedSubjs by remember { mutableStateOf(user.selectedSubjects.toSet()) }
@@ -512,16 +568,24 @@ private fun EditProfileDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text("Nom") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text("Cognoms") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                PiuDropdown("Curs", level, EducationCatalog.levels, { level = it })
-                OutlinedTextField(value = school, onValueChange = { school = it }, label = { Text("Centre educatiu") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                PiuDropdown("Comarca", comarca, EducationCatalog.comarquesByProvince[user.province].orEmpty().ifEmpty { listOf("Baix Camp") }, { c ->
+                OutlinedTextField(value = firstName, onValueChange = { firstName = it }, label = { Text(strings.firstNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = lastName, onValueChange = { lastName = it }, label = { Text(strings.lastNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                PiuDropdown(strings.courseLabel, level, EducationCatalog.levels, { level = it })
+                OutlinedTextField(value = school, onValueChange = { school = it }, label = { Text(strings.schoolLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = schoolLocation,
+                    onValueChange = { schoolLocation = it },
+                    label = { Text(strings.schoolLocationLabel) },
+                    placeholder = { Text(strings.schoolLocationPlaceholder) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                PiuDropdown(strings.comarcaLabel, comarca, EducationCatalog.comarquesByProvince[user.province].orEmpty().ifEmpty { listOf("Baix Camp") }, { c ->
                     comarca = c
                     municipality = EducationCatalog.municipalitiesFor(c).firstOrNull() ?: municipality
                 })
-                PiuDropdown("Municipi", municipality, EducationCatalog.municipalitiesFor(comarca), { municipality = it })
-                Text("Assignatures", style = MaterialTheme.typography.labelMedium)
+                PiuDropdown(strings.municipalityLabel, municipality, EducationCatalog.municipalitiesFor(comarca), { municipality = it })
+                Text(strings.subjectsLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EducationCatalog.allSubjectNames.forEach { s ->
                         val active = s in selectedSubjs
@@ -535,9 +599,9 @@ private fun EditProfileDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(firstName, lastName, level, school, municipality, comarca, selectedSubjs) }) { Text("Desar") }
+            Button(onClick = { onSave(firstName, lastName, level, school, schoolLocation, municipality, comarca, selectedSubjs) }) { Text(strings.saveLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel·lar") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(strings.cancelLabel) } }
     )
 }
 
@@ -546,30 +610,115 @@ private fun ChangePasswordDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, (Boolean, String) -> Unit) -> Unit
 ) {
+    val fbUser = remember { Firebase.auth.currentUser }
+    val hasCloudPassword = remember(fbUser) {
+        fbUser == null || fbUser.providerData.any { it.providerId == "password" }
+    }
     var current by remember { mutableStateOf("") }
     var next by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var showPasswords by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Canviar contrasenya") },
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = {
+            Text(
+                if (hasCloudPassword) "Canviar contrasenya de PiuApunts"
+                else "Crear contrasenya de PiuApunts"
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = current, onValueChange = { current = it }, label = { Text("Contrasenya actual") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = next, onValueChange = { next = it }, label = { Text("Nova contrasenya") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = if (hasCloudPassword) {
+                        "Aquesta contrasenya s'actualitza a Firebase i al dispositiu (no modifica la contrasenya de Google)."
+                    } else {
+                        "Has entrat amb Google. Pots afegir una contrasenya pròpia de PiuApunts per entrar també amb correu i contrasenya (no canvia la de Google)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val visual = if (showPasswords) {
+                    androidx.compose.ui.text.input.VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                }
+                if (hasCloudPassword) {
+                    OutlinedTextField(
+                        value = current,
+                        onValueChange = { current = it; feedback = null },
+                        label = { Text("Contrasenya actual") },
+                        visualTransformation = visual,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("change_pwd_current_input")
+                    )
+                }
+                OutlinedTextField(
+                    value = next,
+                    onValueChange = { next = it; feedback = null },
+                    label = { Text("Nova contrasenya (mín. 6)") },
+                    visualTransformation = visual,
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { showPasswords = !showPasswords }) {
+                            Icon(
+                                imageVector = if (showPasswords) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (showPasswords) "Amaga" else "Mostra"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("change_pwd_new_input")
+                )
+                OutlinedTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it; feedback = null },
+                    label = { Text("Repeteix la nova contrasenya") },
+                    visualTransformation = visual,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("change_pwd_confirm_input")
+                )
                 if (!feedback.isNullOrBlank()) {
-                    Text(feedback!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        feedback!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onConfirm(current, next) { ok, msg ->
-                    if (ok) onDismiss() else feedback = msg
-                }
-            }) { Text("Actualitzar") }
+            Button(
+                enabled = !isSaving,
+                onClick = {
+                    when {
+                        hasCloudPassword && current.isBlank() ->
+                            feedback = "Introdueix la contrasenya actual."
+                        next.length < 6 ->
+                            feedback = "La nova contrasenya ha de tenir almenys 6 caràcters."
+                        next != confirm ->
+                            feedback = "Les contrasenyes no coincideixen."
+                        else -> {
+                            isSaving = true
+                            feedback = null
+                            onConfirm(current, next) { ok, msg ->
+                                isSaving = false
+                                if (ok) onDismiss() else feedback = msg
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.testTag("change_pwd_submit_button")
+            ) {
+                Text(if (isSaving) "Guardant..." else "Actualitzar")
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel·lar") } }
+        dismissButton = {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
+                Text("Cancel·lar")
+            }
+        }
     )
 }
 

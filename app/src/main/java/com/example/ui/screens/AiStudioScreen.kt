@@ -2,7 +2,12 @@ package com.example.ui.screens
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,11 +38,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatListBulleted
@@ -66,10 +74,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +100,7 @@ import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
 import com.example.ui.components.PiuStatusChip
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuCoral
 import com.example.ui.theme.PiuNavy
@@ -102,11 +113,14 @@ fun AiStudioScreen(
     allMessages: List<AiMessageEntity>,
     activeConversationId: String,
     selectedSubjectId: String,
+    selectedTopic: String,
     selectedNoteIds: Set<Long>,
     deepThinkingEnabled: Boolean,
     aiState: AiUiState,
     isGeneratingQuiz: Boolean,
+    isCloudSynced: Boolean = false,
     onSelectSubject: (String) -> Unit,
+    onTopicChange: (String) -> Unit,
     onToggleNote: (Long) -> Unit,
     onClearNotes: () -> Unit,
     onImportNoteForAi: (Uri, String, String) -> Unit,
@@ -114,6 +128,7 @@ fun AiStudioScreen(
     onSendPrompt: (String) -> Unit,
     onNewConversation: () -> Unit,
     onOpenConversation: (String) -> Unit,
+    onDeleteConversation: (String) -> Unit,
     onSaveToNotes: (String, String, String) -> Unit,
     onCopyFeedback: (String) -> Unit,
     planName: String,
@@ -123,12 +138,17 @@ fun AiStudioScreen(
     onGenerateAiQuiz: (String, List<NoteDocumentEntity>) -> Unit
 ) {
     val extras = LocalPiuExtras.current
+    val strings = LocalAppStrings.current
     val clipboard = LocalClipboardManager.current
     var inputText by rememberSaveable { mutableStateOf("") }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showNotesPickerDialog by remember { mutableStateOf(false) }
     var selectedStyle by rememberSaveable { mutableStateOf("Complet") }
+    var historySubjectFilter by remember { mutableStateOf<String?>(null) }
 
+    val activeSubject = remember(selectedSubjectId) {
+        EducationCatalog.subjectById(selectedSubjectId) ?: EducationCatalog.subjects.first()
+    }
     val selectedNotes = remember(notes, selectedNoteIds) {
         notes.filter { it.id in selectedNoteIds }
     }
@@ -139,7 +159,27 @@ fun AiStudioScreen(
     val pastConversations = remember(allMessages) {
         allMessages.groupBy { it.conversationId }.entries
             .sortedByDescending { it.value.lastOrNull()?.createdAt ?: 0L }
-            .map { (id, list) -> id to (list.firstOrNull()?.conversationTitle ?: "Conversa") }
+            .map { (id, list) ->
+                val sample = list.lastOrNull()
+                ConversationSummary(
+                    id = id,
+                    title = list.firstOrNull()?.conversationTitle ?: "Conversa",
+                    subjectId = sample?.subjectId ?: "math",
+                    topicName = sample?.topicName?.ifBlank { "General" } ?: "General",
+                    messageCount = list.size,
+                    isCloudSynced = list.any { !it.cloudId.isNullOrBlank() }
+                )
+            }
+    }
+    val filteredConversations = remember(pastConversations, historySubjectFilter) {
+        if (historySubjectFilter == null) pastConversations
+        else pastConversations.filter { it.subjectId == historySubjectFilter }
+    }
+    val groupedConversations = remember(filteredConversations) {
+        filteredConversations.groupBy { conv ->
+            val subjName = EducationCatalog.subjectById(conv.subjectId)?.shortName ?: conv.subjectId
+            "$subjName · ${conv.topicName}"
+        }
     }
     val isBusy = aiState is AiUiState.Loading || aiState is AiUiState.Streaming || isGeneratingQuiz
 
@@ -147,7 +187,15 @@ fun AiStudioScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            onImportNoteForAi(uri, selectedSubjectId, "Estudi IA")
+            onImportNoteForAi(uri, selectedSubjectId, selectedTopic.ifBlank { "Estudi IA" })
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onImportNoteForAi(uri, selectedSubjectId, selectedTopic.ifBlank { "Estudi IA" })
         }
     }
 
@@ -161,41 +209,102 @@ fun AiStudioScreen(
     if (showHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showHistoryDialog = false },
-            title = { Text("Converses anteriors") },
+            title = {
+                Column {
+                    Text(strings.historyTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    if (isCloudSynced) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = PiuTurquoise, modifier = Modifier.size(14.dp))
+                            Text(strings.historySyncedCloud, style = MaterialTheme.typography.labelSmall, color = PiuTurquoise)
+                        }
+                    }
+                }
+            },
             text = {
-                if (pastConversations.isEmpty()) {
-                    Text("Encara no tens converses desades.", style = MaterialTheme.typography.bodyMedium)
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        pastConversations.forEach { (id, title) ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (id == activeConversationId) extras.yellowSoft else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onOpenConversation(id)
-                                        showHistoryDialog = false
-                                    }
-                            ) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(12.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = historySubjectFilter == null,
+                                onClick = { historySubjectFilter = null },
+                                label = { Text("${strings.historyAllSubjects} (${pastConversations.size})") }
+                            )
+                        }
+                        items(EducationCatalog.subjects) { subj ->
+                            val count = pastConversations.count { it.subjectId == subj.id }
+                            if (count > 0) {
+                                FilterChip(
+                                    selected = historySubjectFilter == subj.id,
+                                    onClick = { historySubjectFilter = subj.id },
+                                    label = { Text("${subj.shortName} ($count)") }
                                 )
+                            }
+                        }
+                    }
+                    if (groupedConversations.isEmpty()) {
+                        Text(strings.historyEmpty, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            groupedConversations.forEach { (groupLabel, convs) ->
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = groupLabel,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = extras.iconAccent
+                                    )
+                                    convs.forEach { conv ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (conv.id == activeConversationId) extras.yellowSoft else MaterialTheme.colorScheme.surfaceVariant,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    onOpenConversation(conv.id)
+                                                    showHistoryDialog = false
+                                                }
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        conv.title,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = if (conv.id == activeConversationId) extras.onYellowSoft else MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        "${conv.messageCount} missatges",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (conv.id == activeConversationId) extras.onYellowSoft.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                IconButton(onClick = { onDeleteConversation(conv.id) }) {
+                                                    Icon(
+                                                        Icons.Rounded.DeleteOutline,
+                                                        contentDescription = strings.deleteLabel,
+                                                        tint = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text("Tancar") } }
+            confirmButton = { TextButton(onClick = { showHistoryDialog = false }) { Text(strings.closeLabel) } }
         )
     }
 
@@ -247,9 +356,9 @@ fun AiStudioScreen(
                             size = 64.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Estudi IA", style = MaterialTheme.typography.titleLarge)
+                            Text(strings.aiStudioTitle, style = MaterialTheme.typography.titleLarge)
                             Text(
-                                "Tria els teus apunts o PDF per generar resums, esquemes, fórmules i tests.",
+                                strings.aiStudioSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -259,7 +368,7 @@ fun AiStudioScreen(
                                 onClick = { showHistoryDialog = true },
                                 modifier = Modifier.testTag("ai_history_button")
                             ) {
-                                Icon(Icons.Rounded.History, contentDescription = "Historial de converses")
+                                Icon(Icons.Rounded.History, contentDescription = strings.historyTitle)
                             }
                             IconButton(
                                 onClick = onNewConversation,
@@ -275,10 +384,17 @@ fun AiStudioScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         PiuStatusChip(
-                            label = "Mode gratuït · sense càrrecs",
+                            label = strings.freeTierChip,
                             containerColor = extras.turquoiseSoft,
                             contentColor = extras.onTurquoiseSoft
                         )
+                        if (isCloudSynced) {
+                            PiuStatusChip(
+                                label = strings.historySyncedCloud,
+                                containerColor = extras.skySoft,
+                                contentColor = extras.onSkySoft
+                            )
+                        }
                         PiuStatusChip(
                             label = "Pla $planName: $aiUsageToday/$aiDailyLimit avui (demo)",
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -292,16 +408,37 @@ fun AiStudioScreen(
             // Context Selector: Subject + Uploaded Notes/PDFs + Direct Upload + Deep Thinking Toggle
             item {
                 PiuCard {
-                    Text("Context i documents", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    Text(strings.contextDocsTitle, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                     Spacer(Modifier.height(8.dp))
                     PiuDropdown(
-                        label = "Assignatura",
-                        selected = EducationCatalog.subjectById(selectedSubjectId)?.name ?: "Matemàtiques",
+                        label = strings.subjectsLabel,
+                        selected = activeSubject.name,
                         options = EducationCatalog.subjects.map { it.name },
                         onSelected = { name ->
                             onSelectSubject(EducationCatalog.subjects.find { it.name == name }?.id ?: "math")
                         }
                     )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = selectedTopic,
+                        onValueChange = onTopicChange,
+                        label = { Text(strings.topicLabel) },
+                        placeholder = { Text(strings.topicCustomPlaceholder) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("ai_topic_input")
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(activeSubject.topics.map { it.title } + listOf("General")) { topicTitle ->
+                            FilterChip(
+                                selected = selectedTopic.equals(topicTitle, ignoreCase = true),
+                                onClick = { onTopicChange(topicTitle) },
+                                label = { Text(topicTitle, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
 
                     Spacer(Modifier.height(10.dp))
                     Row(
@@ -321,7 +458,7 @@ fun AiStudioScreen(
                             Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (selectedNotes.isEmpty()) "Triar apunts (${notes.size})" else "${selectedNotes.size} sel.",
+                                if (selectedNotes.isEmpty()) "${strings.chooseNotesBtn} (${notes.size})" else "${selectedNotes.size} sel.",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -336,7 +473,7 @@ fun AiStudioScreen(
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Pujar PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(strings.uploadPdfBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
@@ -410,12 +547,12 @@ fun AiStudioScreen(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Pensament profund (gratuït)",
+                                strings.deepThinkingTitle,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (deepThinkingEnabled) extras.onSkySoft else MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                "Raonament pas a pas en mode gratuït; mai activa models de pagament.",
+                                strings.deepThinkingSubtitle,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (deepThinkingEnabled) extras.onSkySoft.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -493,12 +630,10 @@ fun AiStudioScreen(
 
             if (isGeneratingQuiz) {
                 item {
-                    PiuCard(containerColor = extras.turquoiseSoft) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.5.dp)
-                            Text("Estem preparant el teu qüestionari interactiu personalitzat...", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
+                    AiMascotGeneratingCard(
+                        deepThinking = false,
+                        isQuiz = true
+                    )
                 }
             }
 
@@ -612,19 +747,14 @@ fun AiStudioScreen(
                 }
             }
 
-            // Streaming / Loading / Error bubbles (also formatted!)
+            // Animated Mascot Generating / Word-by-Word Streaming / Error bubbles
             when (aiState) {
                 is AiUiState.Loading -> {
                     item {
-                        PiuCard(containerColor = extras.yellowSoft.copy(alpha = 0.6f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
-                                Text(
-                                    if (deepThinkingEnabled) "Pensant pas a pas..." else "Llegint els teus apunts i preparant la resposta...",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
+                        AiMascotGeneratingCard(
+                            deepThinking = deepThinkingEnabled,
+                            isQuiz = false
+                        )
                     }
                 }
 
@@ -634,18 +764,31 @@ fun AiStudioScreen(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surface,
                             tonalElevation = 2.dp,
-                            border = BorderStroke(1.dp, PiuTurquoise.copy(alpha = 0.4f)),
+                            border = BorderStroke(1.dp, PiuTurquoise.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    PiuStatusChip(label = "Escrivint...", containerColor = extras.turquoiseSoft)
-                                    if (aiState.usedDeepThinking) {
-                                        PiuStatusChip(label = "Pensament profund", containerColor = extras.skySoft)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    PiuMascot(mood = MascotMood.THINKING, size = 38.dp)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        PiuStatusChip(label = "Escrivint paraula a paraula...", containerColor = extras.turquoiseSoft)
+                                        if (aiState.usedDeepThinking) {
+                                            PiuStatusChip(label = "Pensament profund", containerColor = extras.skySoft)
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                AiFormattedText(rawText = aiState.text)
+                                Spacer(Modifier.height(10.dp))
+                                WordByWordFormattedText(
+                                    fullText = aiState.text,
+                                    animate = !extras.reducedAnimations,
+                                    showCursor = true
+                                )
                             }
                         }
                     }
@@ -672,54 +815,218 @@ fun AiStudioScreen(
             }
         }
 
-        // Input Composer
+        // Input Composer with direct file & photo attachment (auto-organized by subject & topic!)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 3.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = { Text("Pregunta o demana un resum/esquema...") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("ai_prompt_input")
-                )
-                val canSend = inputText.isNotBlank() && !isBusy
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (canSend) extras.actionTeal else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(enabled = canSend) {
-                            val msg = inputText
-                            inputText = ""
-                            onSendPrompt(msg)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (selectedNotes.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(selectedNotes, key = { it.id }) { n ->
+                            val sName = EducationCatalog.subjectById(n.subjectId)?.shortName ?: n.subjectId
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = extras.turquoiseSoft
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(noteIconFor(n.fileType), contentDescription = null, tint = extras.onTurquoiseSoft, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        "$sName · ${n.fileName.take(18)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = extras.onTurquoiseSoft,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
-                        .testTag("ai_send_button")
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    IconButton(
+                        onClick = {
+                            filePicker.launch(arrayOf("application/pdf", "text/plain", "text/markdown", "image/*"))
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("ai_composer_attach_file")
+                    ) {
                         Icon(
-                            Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Enviar pregunta",
-                            tint = if (canSend) extras.onActionTeal else MaterialTheme.colorScheme.onSurfaceVariant
+                            Icons.Rounded.AttachFile,
+                            contentDescription = "Adjuntar fitxer al xat (s'organitza automàticament)",
+                            tint = extras.iconAccent
                         )
+                    }
+                    IconButton(
+                        onClick = {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("ai_composer_attach_photo")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Image,
+                            contentDescription = "Adjuntar foto d'apunts",
+                            tint = extras.iconAccent
+                        )
+                    }
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = { Text(strings.askPlaceholder) },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("ai_prompt_input")
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    val canSend = inputText.isNotBlank() && !isBusy
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (canSend) extras.actionTeal else MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(enabled = canSend) {
+                                val msg = inputText
+                                inputText = ""
+                                onSendPrompt(msg)
+                            }
+                            .testTag("ai_send_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Enviar pregunta",
+                                tint = if (canSend) extras.onActionTeal else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun AiMascotGeneratingCard(
+    deepThinking: Boolean,
+    isQuiz: Boolean
+) {
+    val extras = LocalPiuExtras.current
+    val phrases = remember(deepThinking, isQuiz) {
+        when {
+            isQuiz -> listOf(
+                "Triant les preguntes més útils...",
+                "Repassant conceptes clau dels teus apunts...",
+                "Preparant distractors intel·ligents...",
+                "Afinant les explicacions pas a pas...",
+                "Gairebé llest per posar-te a prova!"
+            )
+            deepThinking -> listOf(
+                "Pensant profundament pas a pas...",
+                "Analitzant totes les connexions del tema...",
+                "Comprovant cada fórmula i argument...",
+                "Ordenant les idees perquè sigui cristal·lí...",
+                "Buscant el millor exemple per recordar-ho..."
+            )
+            else -> listOf(
+                "Llegint els teus apunts amb atenció...",
+                "Connectant les idees clau...",
+                "Polint les explicacions i fórmules...",
+                "Preparant un esquema fàcil d'estudiar...",
+                "Afegint consells pràctics de repàs...",
+                "Escrivint la resposta per a tu..."
+            )
+        }
+    }
+    var phraseIdx by remember { mutableIntStateOf(0) }
+    var dotCount by remember { mutableIntStateOf(1) }
+    LaunchedEffect(phrases) {
+        while (true) {
+            delay(2100L)
+            phraseIdx = (phraseIdx + 1) % phrases.size
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(450L)
+            dotCount = (dotCount % 3) + 1
+        }
+    }
+
+    PiuCard(containerColor = if (isQuiz) extras.turquoiseSoft else extras.yellowSoft.copy(alpha = 0.85f)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            PiuMascot(
+                mood = if (isQuiz) MascotMood.LOADING else MascotMood.THINKING,
+                size = 64.dp
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = (if (isQuiz) "Creant el teu test" else "Generant resposta") + ".".repeat(dotCount),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (isQuiz) extras.onTurquoiseSoft else extras.onYellowSoft
+                )
+                AnimatedContent(
+                    targetState = phrases[phraseIdx],
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "ai_phrase"
+                ) { phrase ->
+                    Text(
+                        text = phrase,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = (if (isQuiz) extras.onTurquoiseSoft else extras.onYellowSoft).copy(alpha = 0.88f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WordByWordFormattedText(
+    fullText: String,
+    animate: Boolean,
+    showCursor: Boolean
+) {
+    if (!animate) {
+        AiFormattedText(rawText = fullText)
+        return
+    }
+    val words = remember(fullText) { fullText.split(Regex("(?<=\\s)")) }
+    var visibleCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(words.size) {
+        if (visibleCount > words.size) visibleCount = words.size
+        while (visibleCount < words.size) {
+            val step = if (words.size - visibleCount > 24) 3 else 1
+            visibleCount = (visibleCount + step).coerceAtMost(words.size)
+            delay(if (step > 1) 18L else 28L)
+        }
+    }
+    val shown = remember(words, visibleCount, showCursor) {
+        val base = words.take(visibleCount).joinToString("")
+        if (showCursor) "$base ▍" else base
+    }
+    AiFormattedText(rawText = shown)
 }
 
 @Composable
@@ -859,4 +1166,13 @@ private data class AiTool(
     val subtitle: String,
     val icon: ImageVector,
     val onClick: () -> Unit
+)
+
+private data class ConversationSummary(
+    val id: String,
+    val title: String,
+    val subjectId: String,
+    val topicName: String,
+    val messageCount: Int,
+    val isCloudSynced: Boolean
 )

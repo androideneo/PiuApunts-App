@@ -20,6 +20,9 @@ data class CloudUserAccount(
     val school: String = "Institut Salvador Vilaseca (Reus)",
     val municipality: String = "Reus",
     val comarca: String = "Baix Camp",
+    val schoolLocation: String = "",
+    val languageCode: String = "ca",
+    val lastActiveDateKey: String = "",
     val selectedSubjectsCsv: String = "",
     val points: Long = 0L,
     val streakDays: Long = 1L,
@@ -32,6 +35,22 @@ data class CloudUserAccount(
 
 @Keep
 @IgnoreExtraProperties
+data class CloudAiMessageDoc(
+    @DocumentId val id: String = "",
+    val conversationId: String = "",
+    val conversationTitle: String = "",
+    val subjectId: String = "math",
+    val topicName: String = "General",
+    val role: String = "user",
+    val content: String = "",
+    val sourceDocName: String = "",
+    val usedDeepThinking: Boolean = false,
+    val createdAtMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class PublicProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -39,8 +58,24 @@ data class PublicProfile(
     val initials: String = "PA",
     val level: String = "4t d'ESO",
     val school: String = "",
+    val mascotId: String = "pollibro",
+    val mascotBlendHex: String = "#FFFFFF",
     val points: Long = 0L,
     val streakDays: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class EmailDirectoryDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val initials: String = "PA",
+    val level: String = "4t d'ESO",
+    val school: String = "",
+    val mascotId: String = "pollibro",
+    val mascotBlendHex: String = "#FFFFFF",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -111,6 +146,7 @@ data class CloudChallengeDoc(
     val subjectId: String = "math",
     val topicTitle: String = "",
     val challengeDateKey: String = "",
+    val isOpenInvite: Boolean = false,
     val questions: List<Map<String, Any?>> = emptyList(),
     val status: String = "pending",
     val creatorCompleted: Long = 0L,

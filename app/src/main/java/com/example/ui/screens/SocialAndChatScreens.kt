@@ -1,10 +1,12 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,14 +36,19 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
@@ -72,7 +79,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,7 +97,9 @@ import com.example.data.cloud.FriendRequestDoc
 import com.example.data.cloud.PublicProfile
 import com.example.data.cloud.computeInitials
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.ui.ActiveChatPeer
+import com.example.ui.components.MascotAvatar
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
@@ -120,6 +132,8 @@ fun SocialHubScreen(
     socialError: String?,
     onClearError: () -> Unit,
     onSendFriendRequest: (PublicProfile) -> Unit,
+    onAddFriendByEmail: (String) -> Unit = {},
+    onStartChatByEmail: (String) -> Unit = {},
     onRespondFriendRequest: (FriendRequestDoc, Boolean) -> Unit,
     onRemoveFriendship: (String) -> Unit,
     onOpenChat: (peerUid: String, peerName: String) -> Unit,
@@ -130,6 +144,7 @@ fun SocialHubScreen(
     onGenerateDailyChallenge: () -> Unit,
     onPlayDailyChallenge: () -> Unit,
     onCreateChallenge: (opponent: PublicProfile, subjectId: String, useDailyQuiz: Boolean) -> Unit,
+    onCreateOpenChallengeLink: (subjectId: String, useDailyQuiz: Boolean) -> Unit = { _, _ -> },
     onRespondChallengeInvite: (CloudChallengeDoc, Boolean) -> Unit,
     onOpenLiveChallenge: (CloudChallengeDoc) -> Unit,
     onBack: () -> Unit
@@ -137,6 +152,9 @@ fun SocialHubScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var challengeOpponentTarget by remember { mutableStateOf<PublicProfile?>(null) }
     var showCreateChallengePicker by remember { mutableStateOf(false) }
+    var showOpenLinkDialog by remember { mutableStateOf(false) }
+    var showEmailChatDialog by remember { mutableStateOf(false) }
+    var emailDialogMode by remember { mutableStateOf("chat") }
 
     BackHandler {
         if (activeChatPeer != null) {
@@ -169,6 +187,33 @@ fun SocialHubScreen(
                 challengeOpponentTarget = null
                 showCreateChallengePicker = false
                 onCreateChallenge(opp, subjId, useDaily)
+            }
+        )
+    }
+
+    if (showOpenLinkDialog) {
+        CreateOpenLinkChallengeDialog(
+            hasDailyQuiz = dailyChallenge != null && dailyChallenge.questions.isNotEmpty(),
+            dailyTitle = dailyChallenge?.topicTitle.orEmpty(),
+            onDismiss = { showOpenLinkDialog = false },
+            onConfirm = { subjId, useDaily ->
+                showOpenLinkDialog = false
+                onCreateOpenChallengeLink(subjId, useDaily)
+            }
+        )
+    }
+
+    if (showEmailChatDialog) {
+        EmailContactLookupDialog(
+            isChatMode = emailDialogMode == "chat",
+            onDismiss = { showEmailChatDialog = false },
+            onConfirm = { email ->
+                showEmailChatDialog = false
+                if (emailDialogMode == "chat") {
+                    onStartChatByEmail(email)
+                } else {
+                    onAddFriendByEmail(email)
+                }
             }
         )
     }
@@ -299,6 +344,10 @@ fun SocialHubScreen(
                 acceptedPeerIds = acceptedPeerIds,
                 pendingPeerIds = pendingPeerIds,
                 onSendFriendRequest = onSendFriendRequest,
+                onOpenAddByEmail = {
+                    emailDialogMode = "friend"
+                    showEmailChatDialog = true
+                },
                 onRespondFriendRequest = onRespondFriendRequest,
                 onRemoveFriendship = onRemoveFriendship,
                 onOpenChat = { uid, name ->
@@ -310,13 +359,20 @@ fun SocialHubScreen(
             )
             1 -> ChatsListTabContent(
                 myUid = myUid,
+                publicProfiles = publicProfiles,
                 chatRooms = chatRooms,
                 acceptedLinks = acceptedLinks,
                 onOpenChat = onOpenChat,
+                onNewChatByEmail = {
+                    emailDialogMode = "chat"
+                    showEmailChatDialog = true
+                },
                 onGoToFriends = { selectedTab = 0 }
             )
             2 -> RealChallengesTabContent(
                 myUid = myUid,
+                myDisplayName = myDisplayName,
+                publicProfiles = publicProfiles,
                 todayDateKey = todayDateKey,
                 dailyChallenge = dailyChallenge,
                 dailySubmissions = dailySubmissions,
@@ -325,6 +381,7 @@ fun SocialHubScreen(
                 onGenerateDailyChallenge = onGenerateDailyChallenge,
                 onPlayDailyChallenge = onPlayDailyChallenge,
                 onOpenCreateChallenge = { showCreateChallengePicker = true },
+                onOpenCreateLinkChallenge = { showOpenLinkDialog = true },
                 onRespondChallengeInvite = onRespondChallengeInvite,
                 onOpenLiveChallenge = onOpenLiveChallenge
             )
@@ -342,6 +399,7 @@ private fun FriendsTabContent(
     acceptedPeerIds: Set<String>,
     pendingPeerIds: Set<String>,
     onSendFriendRequest: (PublicProfile) -> Unit,
+    onOpenAddByEmail: () -> Unit,
     onRespondFriendRequest: (FriendRequestDoc, Boolean) -> Unit,
     onRemoveFriendship: (String) -> Unit,
     onOpenChat: (String, String) -> Unit,
@@ -360,14 +418,41 @@ private fun FriendsTabContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            PiuCard(containerColor = extras.turquoiseSoft.copy(alpha = 0.7f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Email, contentDescription = null, tint = extras.onTurquoiseSoft)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Afegir company per correu", style = MaterialTheme.typography.titleSmall, color = extras.onTurquoiseSoft)
+                        Text(
+                            "Com WhatsApp, però fent servir el correu electrònic en lloc del telèfon.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extras.onTurquoiseSoft.copy(alpha = 0.85f)
+                        )
+                    }
+                    Button(
+                        onClick = onOpenAddByEmail,
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                        modifier = Modifier.testTag("add_friend_by_email_button")
+                    ) {
+                        Text("Cercar")
+                    }
+                }
+            }
+        }
         if (incomingRequests.isNotEmpty()) {
             item {
                 Text("Sol·licituds rebudes", style = MaterialTheme.typography.titleMedium)
             }
             items(incomingRequests, key = { it.id }) { req ->
+                val reqProfile = publicProfiles.firstOrNull { it.userId == req.fromUid }
                 PiuCard(containerColor = extras.yellowSoft.copy(alpha = 0.85f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        InitialsAvatar(computeInitials(req.fromName))
+                        PeerMascotAvatar(uid = req.fromUid, profile = reqProfile)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(req.fromName, style = MaterialTheme.typography.titleSmall, color = extras.onYellowSoft)
                             Text("Vol afegir-te com a company/a", style = MaterialTheme.typography.bodySmall, color = extras.onYellowSoft.copy(alpha = 0.85f))
@@ -417,7 +502,7 @@ private fun FriendsTabContent(
 
                 PiuCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InitialsAvatar(peerProfile.initials)
+                        PeerMascotAvatar(uid = peerUid, profile = peerProfile)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(peerName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -464,7 +549,7 @@ private fun FriendsTabContent(
                 PiuCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-                            InitialsAvatar(computeInitials(req.toName))
+                            PeerMascotAvatar(uid = req.toUid, profile = publicProfiles.firstOrNull { it.userId == req.toUid })
                             Text(req.toName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         PiuStatusChip(label = "Pendent")
@@ -504,7 +589,7 @@ private fun FriendsTabContent(
                 val isPending = profile.userId in pendingPeerIds
                 PiuCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InitialsAvatar(profile.initials)
+                        PeerMascotAvatar(uid = profile.userId, profile = profile)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(profile.displayName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -543,9 +628,11 @@ private fun FriendsTabContent(
 @Composable
 private fun ChatsListTabContent(
     myUid: String,
+    publicProfiles: List<PublicProfile>,
     chatRooms: List<ChatRoomDoc>,
     acceptedLinks: List<FriendRequestDoc>,
     onOpenChat: (String, String) -> Unit,
+    onNewChatByEmail: () -> Unit,
     onGoToFriends: () -> Unit
 ) {
     val timeFmt = remember { SimpleDateFormat("d MMM · HH:mm", Locale.forLanguageTag("ca-ES")) }
@@ -556,6 +643,17 @@ private fun ChatsListTabContent(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            Button(
+                onClick = onNewChatByEmail,
+                colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("new_chat_by_email_button")
+            ) {
+                Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Nou xat per correu (estil WhatsApp)")
+            }
+        }
         if (chatRooms.isEmpty()) {
             item {
                 PiuCard {
@@ -599,9 +697,10 @@ private fun ChatsListTabContent(
                 val peerUid = room.memberUids.firstOrNull { it != myUid }.orEmpty()
                 val peerName = room.memberNames[peerUid] ?: "Company/a"
                 val timeLabel = room.updatedAt?.toDate()?.let { timeFmt.format(it) }.orEmpty()
+                val peerProfile = publicProfiles.firstOrNull { it.userId == peerUid }
                 PiuCard(onClick = { if (peerUid.isNotBlank()) onOpenChat(peerUid, peerName) }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        InitialsAvatar(computeInitials(peerName))
+                        PeerMascotAvatar(uid = peerUid, profile = peerProfile)
                         Column(modifier = Modifier.weight(1f)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(peerName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -676,14 +775,21 @@ private fun ChatConversationView(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Tornar als xats")
                 }
-                InitialsAvatar(computeInitials(peer.peerName))
+                MascotAvatar(
+                    mascotId = peer.peerMascotId,
+                    blendColorArgb = MascotCatalog.hexToArgb(peer.peerBlendHex),
+                    size = 42.dp
+                )
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(peer.peerName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "Xat real · imatges i fitxers fins a 450 KB",
+                        if (peer.peerEmailHint.isNotBlank()) "${peer.peerEmailHint} · Xat en directe"
+                        else "Xat per correu · fotos i fitxers fins a 450 KB",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -726,10 +832,16 @@ private fun ChatConversationView(
                     horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomStart = if (isMine) 18.dp else 4.dp,
+                            bottomEnd = if (isMine) 4.dp else 18.dp
+                        ),
                         color = if (isMine) extras.actionTeal else MaterialTheme.colorScheme.surface,
-                        tonalElevation = if (isMine) 0.dp else 1.dp,
-                        modifier = Modifier.widthIn(max = 295.dp)
+                        tonalElevation = if (isMine) 0.dp else 1.5.dp,
+                        border = if (isMine) null else BorderStroke(0.5.dp, extras.cardBorder.copy(alpha = 0.5f)),
+                        modifier = Modifier.widthIn(max = 298.dp)
                     ) {
                         val contentColor = if (isMine) extras.onActionTeal else MaterialTheme.colorScheme.onSurface
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -816,13 +928,28 @@ private fun ChatConversationView(
                             if (msg.messageType != "text" && msg.messageType != "challenge_invite" && msg.text.isNotBlank()) {
                                 Text(msg.text, style = MaterialTheme.typography.bodySmall, color = contentColor)
                             }
-                            if (timeLabel.isNotBlank()) {
-                                Text(
-                                    timeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor.copy(alpha = 0.72f),
-                                    modifier = Modifier.align(Alignment.End)
-                                )
+                            if (timeLabel.isNotBlank() || isMine) {
+                                Row(
+                                    modifier = Modifier.align(Alignment.End),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    if (timeLabel.isNotBlank()) {
+                                        Text(
+                                            timeLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = contentColor.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                    if (isMine) {
+                                        Icon(
+                                            Icons.Rounded.DoneAll,
+                                            contentDescription = "Enviat",
+                                            tint = contentColor.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -903,6 +1030,8 @@ private fun ChatConversationView(
 @Composable
 private fun RealChallengesTabContent(
     myUid: String,
+    myDisplayName: String,
+    publicProfiles: List<PublicProfile>,
     todayDateKey: String,
     dailyChallenge: DailyChallengeDoc?,
     dailySubmissions: List<DailySubmissionDoc>,
@@ -911,10 +1040,13 @@ private fun RealChallengesTabContent(
     onGenerateDailyChallenge: () -> Unit,
     onPlayDailyChallenge: () -> Unit,
     onOpenCreateChallenge: () -> Unit,
+    onOpenCreateLinkChallenge: () -> Unit,
     onRespondChallengeInvite: (CloudChallengeDoc, Boolean) -> Unit,
     onOpenLiveChallenge: (CloudChallengeDoc) -> Unit
 ) {
     val extras = LocalPiuExtras.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val mySubmission = dailySubmissions.firstOrNull { it.userId == myUid }
     val pendingInvites = myChallenges.filter { it.opponentId == myUid && it.status == "pending" }
     val otherChallenges = myChallenges.filterNot { it.opponentId == myUid && it.status == "pending" }
@@ -1016,6 +1148,11 @@ private fun RealChallengesTabContent(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = if (idx == 0) PiuCoral else MaterialTheme.colorScheme.onSurface
                             )
+                            PeerMascotAvatar(
+                                uid = sub.userId,
+                                profile = publicProfiles.firstOrNull { it.userId == sub.userId },
+                                size = 32.dp
+                            )
                             Text(
                                 if (isMe) "${sub.displayName} (Tu)" else sub.displayName,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (isMe) FontWeight.Bold else FontWeight.Normal),
@@ -1035,22 +1172,31 @@ private fun RealChallengesTabContent(
             }
         }
 
-        // Create Real Duel CTA
+        // Create Real Duel & Shareable Link CTA
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Duels reals amb companys", style = MaterialTheme.typography.titleMedium)
-                Button(
-                    onClick = onOpenCreateChallenge,
-                    colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
-                    modifier = Modifier.testTag("create_cloud_challenge_button")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Duels reals (app o web)", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Desafia")
+                    Button(
+                        onClick = onOpenCreateChallenge,
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                        modifier = Modifier.weight(1f).testTag("create_cloud_challenge_button")
+                    ) {
+                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Desafia company", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenCreateLinkChallenge,
+                        modifier = Modifier.weight(1f).testTag("create_open_link_challenge_button")
+                    ) {
+                        Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Crear enllaç", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -1114,6 +1260,29 @@ private fun RealChallengesTabContent(
                         "Marcador: Tu $myScore — $oppScore $oppName (${ch.questions.size} preguntes)",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val msg = MascotCatalog.buildChallengeShareMessage(ch.id, ch.topicTitle, myDisplayName)
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, msg)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(sendIntent, "Compartir enllaç del repte")) }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Enviar enllaç")
+                        }
+                        IconButton(onClick = {
+                            clipboard.setText(AnnotatedString(MascotCatalog.buildChallengeWebLink(ch.id)))
+                        }) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copiar enllaç del repte")
+                        }
+                    }
                 }
             }
         }
@@ -1393,6 +1562,17 @@ fun LiveCloudDuelScreen(
                     Text("$myName vs $oppName", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(challenge.topicTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+                val duelCtx = LocalContext.current
+                IconButton(onClick = {
+                    val shareText = MascotCatalog.buildChallengeShareMessage(challenge.id, challenge.topicTitle, myName)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    runCatching { duelCtx.startActivity(Intent.createChooser(shareIntent, "Convidar rival al duel")) }
+                }) {
+                    Icon(Icons.Rounded.Share, contentDescription = "Compartir enllaç del duel", tint = extras.iconAccent)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Icon(Icons.Rounded.Timer, contentDescription = null, modifier = Modifier.size(16.dp), tint = extras.iconAccent)
                     Text("${elapsedSec}s", style = MaterialTheme.typography.labelMedium)
@@ -1502,19 +1682,118 @@ fun LiveCloudDuelScreen(
 }
 
 @Composable
-private fun InitialsAvatar(initials: String) {
-    val extras = LocalPiuExtras.current
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(extras.turquoiseSoft),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            initials.take(2),
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = extras.onTurquoiseSoft
-        )
-    }
+private fun PeerMascotAvatar(
+    uid: String,
+    profile: PublicProfile?,
+    size: androidx.compose.ui.unit.Dp = 44.dp
+) {
+    val resolvedId = profile?.mascotId?.takeIf { it.isNotBlank() } ?: MascotCatalog.fallbackMascotForUid(uid)
+    val resolvedBlend = MascotCatalog.hexToArgb(profile?.mascotBlendHex)
+    MascotAvatar(
+        mascotId = resolvedId,
+        blendColorArgb = resolvedBlend,
+        size = size
+    )
 }
+
+@Composable
+private fun EmailContactLookupDialog(
+    isChatMode: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var emailInput by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Email, contentDescription = null) },
+        title = {
+            Text(if (isChatMode) "Nou xat per correu" else "Afegir company per correu")
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (isChatMode) {
+                        "Escriu el correu electrònic del company/a de PiuApunts per obrir una conversa directa (com WhatsApp, però amb correus)."
+                    } else {
+                        "Introdueix el correu electrònic del company/a per enviar-li una sol·licitud d'amistat."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it },
+                    placeholder = { Text("company@correu.com") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("email_lookup_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(emailInput.trim()) },
+                enabled = emailInput.contains("@") && emailInput.trim().length >= 5,
+                modifier = Modifier.testTag("email_lookup_confirm")
+            ) {
+                Text(if (isChatMode) "Obrir xat" else "Enviar sol·licitud")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel·lar") }
+        }
+    )
+}
+
+@Composable
+private fun CreateOpenLinkChallengeDialog(
+    hasDailyQuiz: Boolean,
+    dailyTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (subjectId: String, useDailyQuiz: Boolean) -> Unit
+) {
+    var selectedSubjectId by remember { mutableStateOf("math") }
+    var useDaily by remember { mutableStateOf(hasDailyQuiz) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+        title = { Text("Crear repte amb enllaç") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Genera un enllaç que qualsevol company podrà obrir des de l'app PiuApunts o des de la web per competir en directe!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (hasDailyQuiz) {
+                    FilterChip(
+                        selected = useDaily,
+                        onClick = { useDaily = !useDaily },
+                        label = { Text("Usar test diari: $dailyTitle", maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    )
+                }
+                if (!useDaily) {
+                    Text("Tria assignatura:", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EducationCatalog.subjects.take(3).forEach { subj ->
+                            FilterChip(
+                                selected = selectedSubjectId == subj.id,
+                                onClick = { selectedSubjectId = subj.id },
+                                label = { Text(subj.shortName, maxLines = 1) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(selectedSubjectId, useDaily) }) {
+                Text("Crear i compartir")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel·lar") }
+        }
+    )
+}
+

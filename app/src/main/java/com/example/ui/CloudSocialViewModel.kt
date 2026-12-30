@@ -11,6 +11,7 @@ import com.example.data.cloud.AttachmentResult
 import com.example.data.cloud.ChatAttachmentHelper
 import com.example.data.cloud.ChatMessageDoc
 import com.example.data.cloud.ChatRoomDoc
+import com.example.data.cloud.CloudAiMessageDoc
 import com.example.data.cloud.CloudChallengeDoc
 import com.example.data.cloud.CloudSocialRepository
 import com.example.data.cloud.CloudUserAccount
@@ -22,6 +23,7 @@ import com.example.data.cloud.buildChatId
 import com.example.data.cloud.extractFirestoreError
 import com.example.data.model.EducationCatalog
 import com.example.notifications.PiuNotificationHelper
+import com.example.ui.i18n.AppLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +46,10 @@ private const val SOCIAL_VM_TAG = "CloudSocialVM"
 data class ActiveChatPeer(
     val peerUid: String,
     val peerName: String,
-    val chatId: String
+    val chatId: String,
+    val peerEmailHint: String = "",
+    val peerMascotId: String = "pollibro",
+    val peerBlendHex: String = "#FFFFFF"
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -168,6 +173,14 @@ class CloudSocialViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val cloudAiMessages: StateFlow<List<CloudAiMessageDoc>> = repo.observeMyAiMessages()
+        .catch { e ->
+            val fs = extractFirestoreError(e)
+            if (fs == null && e is CancellationException) throw e
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
         loadMyAccount()
     }
@@ -208,6 +221,8 @@ class CloudSocialViewModel(
         school: String,
         municipality: String,
         comarca: String,
+        schoolLocation: String,
+        languageCode: String,
         selectedSubjects: Set<String>,
         onSuccess: (CloudUserAccount) -> Unit
     ) {
@@ -226,6 +241,9 @@ class CloudSocialViewModel(
                     school = school,
                     municipality = municipality,
                     comarca = comarca,
+                    schoolLocation = schoolLocation,
+                    languageCode = languageCode,
+                    lastActiveDateKey = todayDateKey,
                     selectedSubjectsCsv = csv,
                     points = 50,
                     streakDays = 1,
@@ -246,6 +264,9 @@ class CloudSocialViewModel(
                         school = school,
                         municipality = municipality,
                         comarca = comarca,
+                        schoolLocation = schoolLocation,
+                        languageCode = languageCode,
+                        lastActiveDateKey = todayDateKey,
                         selectedSubjectsCsv = csv,
                         points = 50L,
                         streakDays = 1L,
@@ -274,6 +295,9 @@ class CloudSocialViewModel(
         school: String,
         municipality: String,
         comarca: String,
+        schoolLocation: String,
+        languageCode: String,
+        lastActiveDateKey: String,
         selectedSubjectsCsv: String,
         points: Int,
         streakDays: Int,
@@ -290,6 +314,9 @@ class CloudSocialViewModel(
                 school = school,
                 municipality = municipality,
                 comarca = comarca,
+                schoolLocation = schoolLocation,
+                languageCode = languageCode,
+                lastActiveDateKey = lastActiveDateKey.ifBlank { todayDateKey },
                 selectedSubjectsCsv = selectedSubjectsCsv,
                 points = points,
                 streakDays = streakDays,
@@ -306,6 +333,9 @@ class CloudSocialViewModel(
                     school = school,
                     municipality = municipality,
                     comarca = comarca,
+                    schoolLocation = schoolLocation,
+                    languageCode = languageCode,
+                    lastActiveDateKey = lastActiveDateKey.ifBlank { todayDateKey },
                     selectedSubjectsCsv = selectedSubjectsCsv,
                     points = points.toLong(),
                     streakDays = streakDays.toLong(),
@@ -321,19 +351,150 @@ class CloudSocialViewModel(
         points: Int,
         streakDays: Int,
         completedActivitiesToday: Int,
-        weeklyActivityCsv: String
+        weeklyActivityCsv: String,
+        lastActiveDateKey: String = todayDateKey
     ) {
         if (_myAccount.value == null) return
         viewModelScope.launch {
-            repo.syncProgress(points, streakDays, completedActivitiesToday, weeklyActivityCsv)
+            repo.syncProgress(points, streakDays, completedActivitiesToday, weeklyActivityCsv, lastActiveDateKey)
                 .onSuccess {
                     _myAccount.value = _myAccount.value?.copy(
                         points = points.toLong(),
                         streakDays = streakDays.toLong(),
                         completedActivitiesToday = completedActivitiesToday.toLong(),
-                        weeklyActivityCsv = weeklyActivityCsv
+                        weeklyActivityCsv = weeklyActivityCsv,
+                        lastActiveDateKey = lastActiveDateKey
                     )
                 }
+        }
+    }
+
+    fun syncLanguageToCloud(languageCode: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.syncLanguageCode(languageCode)
+                .onSuccess {
+                    _myAccount.value = _myAccount.value?.copy(languageCode = languageCode)
+                }
+        }
+    }
+
+    fun syncMascotToCloud(
+        mascotId: String,
+        blendHex: String,
+        displayName: String,
+        level: String,
+        school: String,
+        email: String
+    ) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.syncMascotLook(mascotId, blendHex, displayName, level, school, email)
+        }
+    }
+
+    fun findAndOpenChatByEmail(
+        emailInput: String,
+        onFound: (peerUid: String, peerName: String, emailNormalized: String) -> Unit
+    ) {
+        val cleanEmail = emailInput.trim().lowercase()
+        if (!cleanEmail.contains("@") || cleanEmail.length < 5) {
+            _socialError.value = "Introdueix un correu electrònic vàlid (ex: nom@correu.com)."
+            return
+        }
+        viewModelScope.launch {
+            _socialError.value = null
+            repo.findPeerByEmail(cleanEmail)
+                .onSuccess { entry ->
+                    if (entry == null) {
+                        _socialError.value = "No hi ha cap compte de PiuApunts registrat amb «$cleanEmail» encara."
+                    } else if (entry.userId == uid) {
+                        _socialError.value = "Aquest és el teu propi correu electrònic!"
+                    } else {
+                        _activeChatPeer.value = ActiveChatPeer(
+                            peerUid = entry.userId,
+                            peerName = entry.displayName,
+                            chatId = buildChatId(uid, entry.userId),
+                            peerEmailHint = cleanEmail,
+                            peerMascotId = entry.mascotId,
+                            peerBlendHex = entry.mascotBlendHex
+                        )
+                        _socialToast.value = "Xat obert amb ${entry.displayName} ($cleanEmail)"
+                        onFound(entry.userId, entry.displayName, cleanEmail)
+                    }
+                }
+                .onFailure { err ->
+                    _socialError.value = err.localizedMessage ?: "No s'ha pogut cercar el correu."
+                }
+        }
+    }
+
+    fun addFriendByEmail(myName: String, emailInput: String) {
+        val cleanEmail = emailInput.trim().lowercase()
+        if (!cleanEmail.contains("@") || cleanEmail.length < 5) {
+            _socialError.value = "Introdueix un correu electrònic vàlid."
+            return
+        }
+        viewModelScope.launch {
+            _socialError.value = null
+            repo.findPeerByEmail(cleanEmail)
+                .onSuccess { entry ->
+                    when {
+                        entry == null -> _socialError.value = "No hem trobat cap company/a amb «$cleanEmail»."
+                        entry.userId == uid -> _socialError.value = "No et pots afegir a tu mateix!"
+                        else -> {
+                            val target = PublicProfile(
+                                userId = entry.userId,
+                                displayName = entry.displayName,
+                                initials = entry.initials,
+                                level = entry.level,
+                                school = entry.school,
+                                mascotId = entry.mascotId,
+                                mascotBlendHex = entry.mascotBlendHex
+                            )
+                            repo.sendFriendRequest(myName, target)
+                                .onSuccess { _socialToast.value = "Sol·licitud enviada a ${entry.displayName}!" }
+                                .onFailure { _socialError.value = it.localizedMessage ?: "No s'ha pogut enviar la sol·licitud." }
+                        }
+                    }
+                }
+                .onFailure { _socialError.value = it.localizedMessage ?: "Error cercant el correu." }
+        }
+    }
+
+    fun saveCloudAiMessage(
+        messageId: String,
+        conversationId: String,
+        conversationTitle: String,
+        subjectId: String,
+        topicName: String,
+        role: String,
+        content: String,
+        sourceDocName: String?,
+        usedDeepThinking: Boolean,
+        createdAtMs: Long
+    ) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudAiMessage(
+                messageId = messageId,
+                conversationId = conversationId,
+                conversationTitle = conversationTitle,
+                subjectId = subjectId,
+                topicName = topicName,
+                role = role,
+                content = content,
+                sourceDocName = sourceDocName,
+                usedDeepThinking = usedDeepThinking,
+                createdAtMs = createdAtMs
+            )
+        }
+    }
+
+    fun deleteCloudConversation(conversationId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.deleteCloudConversation(conversationId)
         }
     }
 
@@ -381,12 +542,13 @@ class CloudSocialViewModel(
         list[dayOfYear % list.size]
     }
 
-    fun generateTodayDailyChallenge() {
+    fun generateTodayDailyChallenge(languageCode: String = "ca") {
         if (_isGeneratingDaily.value) return
         if (dailyChallenge.value != null) return
         val subj = subjectForToday()
         val themeHint = subj.topics.getOrNull(Calendar.getInstance().get(Calendar.DAY_OF_MONTH) % subj.topics.size.coerceAtLeast(1))?.title
             ?: subj.name
+        val langName = AppLanguage.fromCode(languageCode).aiLanguageName
         viewModelScope.launch {
             _isGeneratingDaily.value = true
             _socialError.value = null
@@ -395,7 +557,8 @@ class CloudSocialViewModel(
                     PiuAiService.generateDailyChallengeQuiz(
                         dateKey = todayDateKey,
                         subjectName = subj.name,
-                        themeHint = themeHint
+                        themeHint = themeHint,
+                        languageName = langName
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -531,6 +694,55 @@ class CloudSocialViewModel(
         }
     }
 
+    fun createOpenChallengeWithLink(
+        myName: String,
+        subjectId: String,
+        useDailyQuiz: Boolean,
+        onCreated: (challengeId: String, topicTitle: String) -> Unit
+    ) {
+        val daily = dailyChallenge.value
+        val subject = EducationCatalog.subjectById(subjectId) ?: EducationCatalog.subjects.first()
+        val questions = if (useDailyQuiz && daily != null && daily.questions.isNotEmpty()) {
+            daily.toQuizQuestions()
+        } else {
+            subject.quizQuestions.take(5)
+        }
+        val topicTitle = if (useDailyQuiz && daily != null) daily.topicTitle else subject.name
+        val dateKey = if (useDailyQuiz && daily != null) daily.dateKey else ""
+
+        viewModelScope.launch {
+            repo.createOpenInviteChallenge(
+                creatorName = myName,
+                subjectId = subject.id,
+                topicTitle = topicTitle,
+                questions = questions,
+                challengeDateKey = dateKey
+            ).onSuccess { challengeId ->
+                _socialToast.value = "Enllaç de repte creat! Comparteix-lo amb qui vulguis."
+                onCreated(challengeId, topicTitle)
+            }.onFailure { err ->
+                _socialError.value = err.localizedMessage ?: "No s'ha pogut crear l'enllaç de repte."
+            }
+        }
+    }
+
+    fun joinChallengeById(
+        challengeId: String,
+        myName: String,
+        onReady: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            repo.joinOrFetchChallengeById(challengeId, myName)
+                .onSuccess { ch ->
+                    _socialToast.value = "T'has unit al duel: ${ch.topicTitle}!"
+                    onReady(ch.id)
+                }
+                .onFailure { err ->
+                    _socialError.value = err.localizedMessage ?: "No s'ha pogut obrir el repte de l'enllaç."
+                }
+        }
+    }
+
     fun respondChallengeInvite(challenge: CloudChallengeDoc, accept: Boolean) {
         viewModelScope.launch {
             repo.respondToChallengeInvite(challenge.id, accept)
@@ -565,10 +777,13 @@ class CloudSocialViewModel(
 
     // ---- Chat & File Sharing ----
     fun openChat(peerUid: String, peerName: String) {
+        val profile = publicProfiles.value.firstOrNull { it.userId == peerUid }
         _activeChatPeer.value = ActiveChatPeer(
             peerUid = peerUid,
             peerName = peerName,
-            chatId = buildChatId(uid, peerUid)
+            chatId = buildChatId(uid, peerUid),
+            peerMascotId = profile?.mascotId ?: com.example.data.model.MascotCatalog.fallbackMascotForUid(peerUid),
+            peerBlendHex = profile?.mascotBlendHex ?: "#FFFFFF"
         )
     }
 

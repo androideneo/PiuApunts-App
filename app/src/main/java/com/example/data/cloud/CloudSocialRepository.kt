@@ -2,7 +2,9 @@ package com.example.data.cloud
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.MascotCatalog
 import com.example.data.model.QuizQuestion
+import com.example.data.model.hashEmailForDirectory
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -73,6 +75,9 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
         school: String,
         municipality: String,
         comarca: String,
+        schoolLocation: String = "",
+        languageCode: String = "ca",
+        lastActiveDateKey: String = "",
         selectedSubjectsCsv: String,
         points: Int,
         streakDays: Int,
@@ -90,6 +95,9 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
             val cleanLevel = level.trim().ifBlank { "4t d'ESO" }.take(80)
             val cleanSchool = school.trim().ifBlank { "Institut Salvador Vilaseca (Reus)" }.take(160)
             val cleanEmail = email.trim().ifBlank { auth.currentUser?.email.orEmpty() }.take(200)
+            val cleanLocation = schoolLocation.trim().take(200)
+            val cleanLang = languageCode.trim().lowercase().take(10).ifBlank { "ca" }
+            val cleanDateKey = lastActiveDateKey.trim().take(20)
 
             val userRef = db.collection("users").document(uid)
             path = userRef.path
@@ -105,6 +113,9 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
                     "school" to cleanSchool,
                     "municipality" to municipality.trim().take(120),
                     "comarca" to comarca.trim().take(120),
+                    "schoolLocation" to cleanLocation,
+                    "languageCode" to cleanLang,
+                    "lastActiveDateKey" to cleanDateKey,
                     "selectedSubjectsCsv" to selectedSubjectsCsv.take(1000),
                     "points" to points.coerceIn(0, 1_000_000),
                     "streakDays" to streakDays.coerceIn(0, 10_000),
@@ -124,6 +135,9 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
                     "school" to cleanSchool,
                     "municipality" to municipality.trim().take(120),
                     "comarca" to comarca.trim().take(120),
+                    "schoolLocation" to cleanLocation,
+                    "languageCode" to cleanLang,
+                    "lastActiveDateKey" to cleanDateKey,
                     "selectedSubjectsCsv" to selectedSubjectsCsv.take(1000),
                     "points" to points.coerceIn(0, 1_000_000),
                     "streakDays" to streakDays.coerceIn(0, 10_000),
@@ -153,6 +167,18 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
             } else {
                 publicRef.update(publicPayload.filterKeys { it != "userId" }).await()
             }
+
+            if (cleanEmail.contains("@")) {
+                upsertEmailDirectoryEntry(
+                    uid = uid,
+                    email = cleanEmail,
+                    displayName = displayName,
+                    level = cleanLevel,
+                    school = cleanSchool,
+                    mascotId = (publicExisting.getString("mascotId") ?: MascotCatalog.DEFAULT_MASCOT_ID),
+                    mascotBlendHex = (publicExisting.getString("mascotBlendHex") ?: "#FFFFFF")
+                )
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -162,11 +188,104 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    private suspend fun upsertEmailDirectoryEntry(
+        uid: String,
+        email: String,
+        displayName: String,
+        level: String,
+        school: String,
+        mascotId: String,
+        mascotBlendHex: String
+    ) {
+        val hash = hashEmailForDirectory(email)
+        val ref = db.collection("emailDirectory").document(hash)
+        val payload = mapOf(
+            "userId" to uid,
+            "displayName" to displayName.trim().ifBlank { "Estudiant" }.take(120),
+            "initials" to computeInitials(displayName),
+            "level" to level.trim().ifBlank { "4t d'ESO" }.take(80),
+            "school" to school.trim().ifBlank { "PiuApunts" }.take(160),
+            "mascotId" to mascotId.trim().lowercase().take(40).ifBlank { "pollibro" },
+            "mascotBlendHex" to mascotBlendHex.trim().uppercase().take(12).ifBlank { "#FFFFFF" },
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        runCatching { ref.set(payload).await() }
+    }
+
+    suspend fun syncMascotLook(
+        mascotId: String,
+        blendHex: String,
+        displayName: String,
+        level: String,
+        school: String,
+        email: String
+    ): Result<Unit> {
+        var path = "publicProfiles/unknown"
+        return try {
+            val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+            val safeMascot = mascotId.trim().lowercase().take(40).ifBlank { "pollibro" }
+            val safeHex = blendHex.trim().uppercase().take(12).ifBlank { "#FFFFFF" }
+            val pubRef = db.collection("publicProfiles").document(uid)
+            path = pubRef.path
+            val snap = pubRef.get().await()
+            if (snap.exists()) {
+                pubRef.update(
+                    mapOf(
+                        "mascotId" to safeMascot,
+                        "mascotBlendHex" to safeHex,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            val cleanEmail = email.trim().ifBlank { auth.currentUser?.email.orEmpty() }
+            if (cleanEmail.contains("@")) {
+                upsertEmailDirectoryEntry(
+                    uid = uid,
+                    email = cleanEmail,
+                    displayName = displayName,
+                    level = level,
+                    school = school,
+                    mascotId = safeMascot,
+                    mascotBlendHex = safeHex
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun findPeerByEmail(email: String): Result<EmailDirectoryDoc?> {
+        val normalized = email.trim().lowercase()
+        if (!normalized.contains("@") || normalized.length < 5) {
+            return Result.failure(IllegalArgumentException("Introdueix un correu electrònic vàlid."))
+        }
+        val hash = hashEmailForDirectory(normalized)
+        val path = "emailDirectory/$hash"
+        return try {
+            requireUserId()
+            val snap = db.collection("emailDirectory").document(hash).get().await()
+            val entry = if (snap.exists()) {
+                snap.toObject(EmailDirectoryDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else null
+            Result.success(entry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun syncProgress(
         points: Int,
         streakDays: Int,
         completedActivitiesToday: Int,
-        weeklyActivityCsv: String
+        weeklyActivityCsv: String,
+        lastActiveDateKey: String = ""
     ): Result<Unit> {
         var path = "users/unknown"
         return try {
@@ -175,15 +294,17 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
             path = userRef.path
             val userSnap = userRef.get().await()
             if (userSnap.exists()) {
-                userRef.update(
-                    mapOf(
-                        "points" to points.coerceIn(0, 1_000_000),
-                        "streakDays" to streakDays.coerceIn(0, 10_000),
-                        "completedActivitiesToday" to completedActivitiesToday.coerceIn(0, 500),
-                        "weeklyActivityCsv" to weeklyActivityCsv.take(200),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val updates = buildMap<String, Any> {
+                    put("points", points.coerceIn(0, 1_000_000))
+                    put("streakDays", streakDays.coerceIn(0, 10_000))
+                    put("completedActivitiesToday", completedActivitiesToday.coerceIn(0, 500))
+                    put("weeklyActivityCsv", weeklyActivityCsv.take(200))
+                    if (lastActiveDateKey.isNotBlank()) {
+                        put("lastActiveDateKey", lastActiveDateKey.trim().take(20))
+                    }
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                userRef.update(updates).await()
             }
             val pubRef = db.collection("publicProfiles").document(uid)
             path = pubRef.path
@@ -202,6 +323,105 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncLanguageCode(languageCode: String): Result<Unit> {
+        var path = "users/unknown"
+        return try {
+            val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+            val userRef = db.collection("users").document(uid)
+            path = userRef.path
+            val snap = userRef.get().await()
+            if (snap.exists()) {
+                userRef.update(
+                    mapOf(
+                        "languageCode" to languageCode.trim().lowercase().take(10).ifBlank { "ca" },
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // ---- 1b. Cloud-Synced AI Study History (by subject & topic) ----
+
+    fun observeMyAiMessages(): Flow<List<CloudAiMessageDoc>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/aiMessages"
+        emitAll(
+            db.collection("users").document(uid).collection("aiMessages")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CloudAiMessageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedBy { it.createdAtMs }
+                }
+                .guardFirestoreErrors(uid, OperationType.LIST, path)
+        )
+    }
+
+    suspend fun saveCloudAiMessage(
+        messageId: String,
+        conversationId: String,
+        conversationTitle: String,
+        subjectId: String,
+        topicName: String,
+        role: String,
+        content: String,
+        sourceDocName: String?,
+        usedDeepThinking: Boolean,
+        createdAtMs: Long
+    ): Result<Unit> {
+        var path = "users/unknown/aiMessages"
+        return try {
+            val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+            val safeMsgId = messageId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120).ifBlank { "msg_$createdAtMs" }
+            val safeConvId = conversationId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120).ifBlank { "conv_default" }
+            val ref = db.collection("users").document(uid).collection("aiMessages").document(safeMsgId)
+            path = ref.path
+            val payload = buildMap<String, Any> {
+                put("conversationId", safeConvId)
+                put("conversationTitle", conversationTitle.trim().ifBlank { "Conversa" }.take(120))
+                put("subjectId", subjectId.trim().ifBlank { "math" }.take(40))
+                put("topicName", topicName.trim().ifBlank { "General" }.take(120))
+                put("role", if (role == "assistant") "assistant" else "user")
+                put("content", content.trim().ifBlank { " " }.take(16_000))
+                if (!sourceDocName.isNullOrBlank()) put("sourceDocName", sourceDocName.take(200))
+                put("usedDeepThinking", usedDeepThinking)
+                put("createdAtMs", createdAtMs.coerceAtLeast(0L))
+                put("createdAt", FieldValue.serverTimestamp())
+            }
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCloudConversation(conversationId: String): Result<Unit> {
+        var path = "users/unknown/aiMessages"
+        return try {
+            val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+            val safeConvId = conversationId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+            val col = db.collection("users").document(uid).collection("aiMessages")
+            path = col.path
+            val snap = col.whereEqualTo("conversationId", safeConvId).get().await()
+            snap.documents.forEach { it.reference.delete().await() }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -472,6 +692,99 @@ class CloudSocialRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createOpenInviteChallenge(
+        creatorName: String,
+        subjectId: String,
+        topicTitle: String,
+        questions: List<QuizQuestion>,
+        challengeDateKey: String = ""
+    ): Result<String> {
+        var path = "challenges"
+        return try {
+            val uid = requireUserId()
+            require(questions.isNotEmpty()) { "Cal tenir almenys una pregunta." }
+            val docRef = db.collection("challenges").document()
+            path = docRef.path
+            val payload = mapOf(
+                "creatorId" to uid,
+                "creatorName" to creatorName.trim().ifBlank { "Estudiant" }.take(120),
+                "opponentId" to "open",
+                "opponentName" to "Qualsevol amb l'enllaç",
+                "memberUids" to listOf(uid, "open"),
+                "subjectId" to subjectId.take(40),
+                "topicTitle" to topicTitle.take(160),
+                "challengeDateKey" to challengeDateKey.take(20),
+                "isOpenInvite" to true,
+                "questions" to questions.take(10).map { it.toFirestoreMap() },
+                "status" to "pending",
+                "creatorCompleted" to 0,
+                "creatorCorrect" to 0,
+                "creatorTimeSec" to 0,
+                "creatorFinished" to false,
+                "opponentCompleted" to 0,
+                "opponentCorrect" to 0,
+                "opponentTimeSec" to 0,
+                "opponentFinished" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinOrFetchChallengeById(
+        challengeId: String,
+        myName: String
+    ): Result<CloudChallengeDoc> {
+        val cleanId = challengeId.trim()
+        var path = "challenges/$cleanId"
+        return try {
+            val uid = requireUserId()
+            require(cleanId.isNotBlank()) { "Enllaç de repte invàlid." }
+            val docRef = db.collection("challenges").document(cleanId)
+            path = docRef.path
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                return Result.failure(IllegalArgumentException("No s'ha trobat aquest repte."))
+            }
+            val ch = snap.toObject(CloudChallengeDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: return Result.failure(IllegalArgumentException("Dades del repte invàlides."))
+            if (ch.isOpenInvite && ch.opponentId == "open" && ch.creatorId != uid) {
+                val safeName = myName.trim().ifBlank { "Estudiant" }.take(120)
+                val newMembers = listOf(ch.creatorId, uid).sorted()
+                docRef.update(
+                    mapOf(
+                        "opponentId" to uid,
+                        "opponentName" to safeName,
+                        "memberUids" to newMembers,
+                        "status" to "active",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                return Result.success(
+                    ch.copy(
+                        opponentId = uid,
+                        opponentName = safeName,
+                        memberUids = newMembers,
+                        status = "active"
+                    )
+                )
+            }
+            Result.success(ch)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

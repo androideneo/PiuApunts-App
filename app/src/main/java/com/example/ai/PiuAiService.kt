@@ -58,7 +58,7 @@ object PiuAiService {
             """
             Ets l'assistent educatiu oficial de PiuApunts, una plataforma pensada per a estudiants de secundària (ESO) de Catalunya.
             Regles obligatòries:
-            1. Respon SEMPRE en català correcte, proper, clar i respectuós, adaptat al nivell de 4t d'ESO (12–18 anys), sense sonar infantil.
+            1. Respon SEMPRE en l'idioma que indiqui la petició de l'estudiant (per defecte en català). Fes-ho de manera correcta, propera, clara i respectuosa, adaptada al nivell de secundària (12–18 anys), sense sonar infantil.
             2. Prioritza SEMPRE els apunts, imatges i documents PDF que l'estudiant hagi seleccionat com a context.
             3. Cita el nom del document font (per exemple, «segons els apunts nom_fitxer.pdf») quan la informació provingui d'ell.
             4. No inventis dades que no apareguin als apunts. Si falta informació, digues-ho clarament amb honestedat.
@@ -211,14 +211,20 @@ object PiuAiService {
     suspend fun streamStudyAnswer(
         question: String,
         subjectName: String?,
+        topicName: String? = null,
         sources: List<AiSourceDocument>,
         deepThinking: Boolean,
         historyPairs: List<Pair<String, String>>,
+        languageName: String = "català",
         onChunk: (String) -> Unit
     ): String {
         val contextBlock = buildString {
+            appendLine("Idioma obligatori de la resposta: $languageName")
             if (!subjectName.isNullOrBlank()) {
                 appendLine("Assignatura seleccionada: $subjectName")
+            }
+            if (!topicName.isNullOrBlank()) {
+                appendLine("Tema actual: $topicName")
             }
             if (sources.isNotEmpty()) {
                 appendLine("Documents font seleccionats (${sources.size}):")
@@ -293,10 +299,11 @@ object PiuAiService {
     suspend fun generateQuizQuestions(
         subjectName: String,
         topicName: String,
-        sources: List<AiSourceDocument>
+        sources: List<AiSourceDocument>,
+        languageName: String = "català"
     ): List<QuizQuestion> {
         val prompt = buildString {
-            appendLine("Genera un test interactiu de 5 preguntes de tipus test en català per a 4t d'ESO.")
+            appendLine("Genera un test interactiu de 5 preguntes de tipus test en $languageName per a estudiants de secundària.")
             appendLine("Assignatura: $subjectName")
             appendLine("Tema: $topicName")
             if (sources.isNotEmpty()) {
@@ -358,9 +365,14 @@ object PiuAiService {
         }
     }
 
-    suspend fun generateDailyChallengeQuiz(dateKey: String, subjectName: String, themeHint: String): List<QuizQuestion> {
+    suspend fun generateDailyChallengeQuiz(
+        dateKey: String,
+        subjectName: String,
+        themeHint: String,
+        languageName: String = "català"
+    ): List<QuizQuestion> {
         val prompt = """
-            Genera el repte diari oficial de PiuApunts per al dia $dateKey en català per a estudiants de 4t d'ESO (Catalunya).
+            Genera el repte diari oficial de PiuApunts per al dia $dateKey en $languageName per a estudiants de secundària (Catalunya).
             Assignatura del dia: $subjectName
             Enfocament temàtic: $themeHint
             Crea exactament 5 preguntes tipus test variades, engrescadores i educatives amb dificultat progressiva.

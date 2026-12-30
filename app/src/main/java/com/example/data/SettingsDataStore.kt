@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AccentOption
@@ -37,7 +38,12 @@ data class AppSettings(
     val selectedPlanId: String = "closca",
     val aiUsageCountToday: Int = 0,
     val aiUsageDateKey: String = "",
-    val showSponsorBanner: Boolean = true
+    val showSponsorBanner: Boolean = true,
+    val languageCode: String = "ca",
+    val selectedMascotId: String = "pollibro",
+    val unlockedMascotIdsCsv: String = "pollibro",
+    val mascotBlendColorArgb: Long = 0xFFFFFFFFL,
+    val streakShields: Int = 0
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -59,6 +65,11 @@ class SettingsDataStore(private val context: Context) {
         val AI_USAGE_COUNT = intPreferencesKey("ai_usage_count_today")
         val AI_USAGE_DATE = stringPreferencesKey("ai_usage_date_key")
         val SHOW_SPONSOR_BANNER = booleanPreferencesKey("show_sponsor_banner")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val SELECTED_MASCOT_ID = stringPreferencesKey("selected_mascot_id")
+        val UNLOCKED_MASCOT_IDS = stringPreferencesKey("unlocked_mascot_ids_csv")
+        val MASCOT_BLEND_COLOR = longPreferencesKey("mascot_blend_color_argb")
+        val STREAK_SHIELDS = intPreferencesKey("streak_shields")
     }
 
     private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -83,7 +94,12 @@ class SettingsDataStore(private val context: Context) {
             selectedPlanId = prefs[Keys.SELECTED_PLAN_ID] ?: "closca",
             aiUsageCountToday = if (storedDate == today) prefs[Keys.AI_USAGE_COUNT] ?: 0 else 0,
             aiUsageDateKey = today,
-            showSponsorBanner = prefs[Keys.SHOW_SPONSOR_BANNER] ?: true
+            showSponsorBanner = prefs[Keys.SHOW_SPONSOR_BANNER] ?: true,
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ca",
+            selectedMascotId = prefs[Keys.SELECTED_MASCOT_ID] ?: "pollibro",
+            unlockedMascotIdsCsv = prefs[Keys.UNLOCKED_MASCOT_IDS] ?: "pollibro",
+            mascotBlendColorArgb = prefs[Keys.MASCOT_BLEND_COLOR] ?: 0xFFFFFFFFL,
+            streakShields = prefs[Keys.STREAK_SHIELDS] ?: 0
         )
     }
 
@@ -138,6 +154,35 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun updateShowSponsorBanner(enabled: Boolean) {
         context.piuDataStore.edit { it[Keys.SHOW_SPONSOR_BANNER] = enabled }
+    }
+
+    suspend fun updateLanguage(languageCode: String) {
+        context.piuDataStore.edit { it[Keys.LANGUAGE_CODE] = languageCode.lowercase() }
+    }
+
+    suspend fun updateSelectedMascot(mascotId: String) {
+        context.piuDataStore.edit { it[Keys.SELECTED_MASCOT_ID] = mascotId.trim().lowercase() }
+    }
+
+    suspend fun addUnlockedMascot(mascotId: String) {
+        context.piuDataStore.edit { prefs ->
+            val existing = (prefs[Keys.UNLOCKED_MASCOT_IDS] ?: "pollibro")
+                .split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            existing.add("pollibro")
+            existing.add(mascotId.trim().lowercase())
+            prefs[Keys.UNLOCKED_MASCOT_IDS] = existing.joinToString(",")
+        }
+    }
+
+    suspend fun updateMascotBlendColor(argb: Long) {
+        context.piuDataStore.edit { it[Keys.MASCOT_BLEND_COLOR] = argb }
+    }
+
+    suspend fun updateStreakShields(count: Int) {
+        context.piuDataStore.edit { it[Keys.STREAK_SHIELDS] = count.coerceIn(0, 10) }
     }
 
     suspend fun setActiveSession(email: String?, remember: Boolean) {

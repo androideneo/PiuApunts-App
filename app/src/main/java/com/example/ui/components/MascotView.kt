@@ -1,25 +1,36 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -31,15 +42,16 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
 import com.example.R
+import com.example.data.model.MascotCatalog
 import com.example.ui.theme.LocalPiuExtras
 
 enum class MascotMood {
-    NEUTRAL,     // chickstatic_dd7aad42.png
-    THINKING,    // chick1 animated GIF
-    HAPPY,       // chick2 animated GIF
-    CELEBRATING, // chick2 animated GIF with gentle bounce
-    ENCOURAGING, // chick3 animated GIF
-    LOADING      // chick3 animated GIF
+    NEUTRAL,
+    THINKING,
+    HAPPY,
+    CELEBRATING,
+    ENCOURAGING,
+    LOADING
 }
 
 @Composable
@@ -58,30 +70,100 @@ fun rememberGifImageLoader(): ImageLoader {
     }
 }
 
+/** GameMaker-style multiplicative image_blend ColorFilter (white = no tint). */
+fun mascotBlendFilter(blendColorArgb: Long): ColorFilter? {
+    val rgbOnly = blendColorArgb and 0x00FFFFFFL
+    return if (rgbOnly == 0x00FFFFFFL) {
+        null
+    } else {
+        ColorFilter.tint(Color(blendColorArgb.toInt()), BlendMode.Modulate)
+    }
+}
+
 @Composable
 fun PiuMascot(
     mood: MascotMood,
     modifier: Modifier = Modifier,
     size: Dp = 76.dp,
     showBadgeBackground: Boolean = true,
-    contentDescription: String = "Mascota oficial de PiuApunts"
+    overrideMascotId: String? = null,
+    overrideBlendColorArgb: Long? = null,
+    contentDescription: String = "Mascota de PiuApunts"
 ) {
     val extras = LocalPiuExtras.current
-    val useAnimatedGif = !extras.reducedAnimations && mood != MascotMood.NEUTRAL
+    val mascotId = overrideMascotId ?: extras.selectedMascotId
+    val blendArgb = overrideBlendColorArgb ?: extras.mascotBlendColorArgb
+    val spec = remember(mascotId) { MascotCatalog.byId(mascotId) }
+    val blendFilter = remember(blendArgb) { mascotBlendFilter(blendArgb) }
+
+    val isAnimated = !extras.reducedAnimations && mood != MascotMood.NEUTRAL
+    val usePollibroGif = spec.usesAnimatedGifForPollibro && isAnimated && blendFilter == null
+
+    val infinite = rememberInfiniteTransition(label = "mascot_idle")
+    val bounceY by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = when {
+            !isAnimated -> 0f
+            mood == MascotMood.CELEBRATING -> -6f
+            mood == MascotMood.THINKING || mood == MascotMood.LOADING -> -4f
+            else -> -2.5f
+        },
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = when (mood) {
+                    MascotMood.CELEBRATING -> 420
+                    MascotMood.THINKING, MascotMood.LOADING -> 680
+                    else -> 1250
+                },
+                easing = EaseInOutSine
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mascotBounce"
+    )
+    val tiltDeg by infinite.animateFloat(
+        initialValue = when {
+            !isAnimated -> 0f
+            mood == MascotMood.THINKING || mood == MascotMood.LOADING -> -7f
+            mood == MascotMood.CELEBRATING -> -6f
+            else -> -2f
+        },
+        targetValue = when {
+            !isAnimated -> 0f
+            mood == MascotMood.THINKING || mood == MascotMood.LOADING -> 7f
+            mood == MascotMood.CELEBRATING -> 6f
+            else -> 2f
+        },
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (mood == MascotMood.THINKING || mood == MascotMood.LOADING) 900 else 1400,
+                easing = EaseInOutSine
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mascotTilt"
+    )
+
     val scale by animateFloatAsState(
-        targetValue = if (mood == MascotMood.CELEBRATING && !extras.reducedAnimations) 1.05f else 1f,
+        targetValue = if (mood == MascotMood.CELEBRATING && !extras.reducedAnimations) 1.07f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "mascotScale"
     )
 
+    val borderColor = if ((blendArgb and 0x00FFFFFFL) != 0x00FFFFFFL) {
+        Color(blendArgb.toInt()).copy(alpha = 0.85f)
+    } else {
+        extras.yellowAccent.copy(alpha = 0.7f)
+    }
+
     val containerModifier = if (showBadgeBackground) {
-        val bgColor = if (useAnimatedGif) Color.White else extras.mascotFrameColor
+        val bgColor = if (usePollibroGif) Color.White else extras.mascotFrameColor
         modifier
             .size(size)
             .scale(scale)
             .clip(CircleShape)
             .background(bgColor)
-            .border(2.dp, extras.yellowAccent.copy(alpha = 0.7f), CircleShape)
+            .border(2.dp, borderColor, CircleShape)
     } else {
         modifier
             .size(size)
@@ -92,14 +174,17 @@ fun PiuMascot(
         modifier = containerModifier,
         contentAlignment = Alignment.Center
     ) {
-        if (!useAnimatedGif) {
+        if (!usePollibroGif) {
             Image(
-                painter = painterResource(id = R.drawable.mascot_chick_static),
+                painter = painterResource(id = spec.drawableRes),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
+                colorFilter = blendFilter,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(if (showBadgeBackground) 6.dp else 0.dp)
+                    .padding(if (showBadgeBackground) (size * 0.08f) else 0.dp)
+                    .offset(y = bounceY.dp)
+                    .rotate(tiltDeg)
             )
         } else {
             val rawRes = when (mood) {
@@ -126,6 +211,43 @@ fun PiuMascot(
     }
 }
 
+/** Compact circular mascot profile avatar (replaces plain initials across Profile, Social, Chats, Leaderboards). */
+@Composable
+fun MascotAvatar(
+    mascotId: String,
+    blendColorArgb: Long = MascotCatalog.DEFAULT_BLEND_ARGB,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "Avatar de mascota"
+) {
+    val extras = LocalPiuExtras.current
+    val spec = remember(mascotId) { MascotCatalog.byId(mascotId) }
+    val filter = remember(blendColorArgb) { mascotBlendFilter(blendColorArgb) }
+    val borderCol = if ((blendColorArgb and 0x00FFFFFFL) != 0x00FFFFFFL) {
+        Color(blendColorArgb.toInt()).copy(alpha = 0.85f)
+    } else {
+        extras.yellowAccent.copy(alpha = 0.65f)
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(extras.mascotFrameColor)
+            .border(1.5.dp, borderCol, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = spec.drawableRes),
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Fit,
+            colorFilter = filter,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.10f)
+        )
+    }
+}
+
 @Composable
 fun PiuBrandIcon(
     size: Dp = 40.dp,
@@ -137,6 +259,6 @@ fun PiuBrandIcon(
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.26f))
+            .clip(RoundedCornerShape(size * 0.26f))
     )
 }

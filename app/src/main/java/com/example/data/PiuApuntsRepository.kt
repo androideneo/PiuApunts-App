@@ -66,6 +66,7 @@ class PiuApuntsRepository(
 
     fun observeAiMessages(email: String): Flow<List<AiMessageEntity>> = dao.observeAiMessages(email)
     suspend fun insertAiMessage(message: AiMessageEntity) = dao.insertAiMessage(message)
+    suspend fun getAiMessageByCloudId(email: String, cloudId: String): AiMessageEntity? = dao.getAiMessageByCloudId(email, cloudId)
     suspend fun deleteConversation(email: String, conversationId: String) = dao.deleteConversation(email, conversationId)
 
     fun observeTeacherMessages(email: String): Flow<List<TeacherMessageEntity>> = dao.observeTeacherMessages(email)

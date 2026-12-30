@@ -271,7 +271,9 @@ fun ChallengesScreen(
     challenges: List<ChallengeEntity>,
     achievements: List<AchievementEntity>,
     selectedMascotFrame: MascotFrameOption,
+    streakShields: Int = 0,
     onSelectMascotFrame: (MascotFrameOption) -> Unit,
+    onOpenMascotShop: () -> Unit = {},
     onClaimChallenge: (ChallengeEntity) -> Unit,
     onAdvanceChallenge: (ChallengeEntity) -> Unit,
     onOpenFriendChallenge: () -> Unit,
@@ -317,11 +319,32 @@ fun ChallengesScreen(
                 }
             }
 
-            // Mascot Frame Customization
+            // Mascot Shop & Frame Customization
             item {
                 PiuCard {
-                    Text("Personalitza la mascota", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Personalitza la mascota", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Escuts de ratxa actius: $streakShields · Fes servir punts per desbloquejar mascotes!",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onOpenMascotShop,
+                        colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                        modifier = Modifier.fillMaxWidth().testTag("challenges_open_mascot_shop")
+                    ) {
+                        Text("Obrir botiga de mascotes i colors")
+                    }
+                    Spacer(Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(MascotFrameOption.entries) { opt ->
                             val selected = opt == selectedMascotFrame

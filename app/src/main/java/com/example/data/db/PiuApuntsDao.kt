@@ -90,6 +90,9 @@ interface PiuApuntsDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAiMessages(messages: List<AiMessageEntity>)
 
+    @Query("SELECT * FROM ai_messages WHERE LOWER(userEmail) = LOWER(:email) AND cloudId = :cloudId LIMIT 1")
+    suspend fun getAiMessageByCloudId(email: String, cloudId: String): AiMessageEntity?
+
     @Query("DELETE FROM ai_messages WHERE LOWER(userEmail) = LOWER(:email) AND conversationId = :conversationId")
     suspend fun deleteConversation(email: String, conversationId: String)
 

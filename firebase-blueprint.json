@@ -14,6 +14,9 @@
         "school": { "type": "string", "description": "Educational center name" },
         "municipality": { "type": "string", "description": "Municipality name" },
         "comarca": { "type": "string", "description": "Comarca name" },
+        "schoolLocation": { "type": "string", "description": "Direct address/city/area of the educational center" },
+        "languageCode": { "type": "string", "description": "Preferred UI & AI language code (ca, es, gl, eu, va, oc, en, pt, ar)" },
+        "lastActiveDateKey": { "type": "string", "description": "Last yyyy-MM-dd active study date for streak continuity" },
         "selectedSubjectsCsv": { "type": "string", "description": "Pipe-delimited list of selected subjects" },
         "points": { "type": "integer", "description": "Accumulated gamification points" },
         "streakDays": { "type": "integer", "description": "Consecutive study days streak" },
@@ -146,12 +149,34 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["memberUids", "senderId", "senderName", "text", "messageType", "createdAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "Cloud-synced Estudi IA conversation message indexed by subject and topic so history persists across Android app and web.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "conversationTitle": { "type": "string" },
+        "subjectId": { "type": "string" },
+        "topicName": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string" },
+        "sourceDocName": { "type": "string" },
+        "usedDeepThinking": { "type": "boolean" },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "conversationTitle", "subjectId", "topicName", "role", "content", "usedDeepThinking", "createdAtMs", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
       "description": "Owner-only private profile containing email and synced progress"
+    },
+    "/users/{userId}/aiMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiMessage" },
+      "description": "Owner-only Estudi IA chat history organized by subject and topic"
     },
     "/publicProfiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicProfile" },

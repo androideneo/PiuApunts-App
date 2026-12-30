@@ -62,6 +62,8 @@ import com.example.data.model.EducationCatalog
 import com.example.data.model.FriendChallengeCatalog
 import com.example.data.model.FriendChallengeWinner
 import com.example.data.model.QuizQuestion
+import com.example.data.model.MascotCatalog
+import com.example.ui.components.MascotAvatar
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
@@ -282,15 +284,11 @@ fun FriendChallengeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(friend.avatarColor),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(friend.initials, color = Color.White, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                }
+                                MascotAvatar(
+                                    mascotId = MascotCatalog.fallbackMascotForUid(friend.id),
+                                    blendColorArgb = MascotCatalog.DEFAULT_BLEND_ARGB,
+                                    size = 44.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(friend.displayName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                     Text(friend.courseLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

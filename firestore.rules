@@ -49,6 +49,9 @@ service cloud.firestore {
              data.school is string && data.school.size() >= 1 && data.school.size() <= 160 &&
              (!('municipality' in data) || (data.municipality is string && data.municipality.size() <= 120)) &&
              (!('comarca' in data) || (data.comarca is string && data.comarca.size() <= 120)) &&
+             (!('schoolLocation' in data) || (data.schoolLocation is string && data.schoolLocation.size() <= 200)) &&
+             (!('languageCode' in data) || (data.languageCode is string && data.languageCode.size() <= 10)) &&
+             (!('lastActiveDateKey' in data) || (data.lastActiveDateKey is string && data.lastActiveDateKey.size() <= 20)) &&
              (!('selectedSubjectsCsv' in data) || (data.selectedSubjectsCsv is string && data.selectedSubjectsCsv.size() <= 1000)) &&
              data.points is int && data.points >= 0 && data.points <= 1000000 &&
              data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
@@ -59,14 +62,40 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidAiMessage(data) {
+      return data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
+             data.conversationTitle is string && data.conversationTitle.size() >= 1 && data.conversationTitle.size() <= 120 &&
+             data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 40 &&
+             data.topicName is string && data.topicName.size() >= 1 && data.topicName.size() <= 120 &&
+             data.role in ['user', 'assistant'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 16000 &&
+             (!('sourceDocName' in data) || (data.sourceDocName is string && data.sourceDocName.size() <= 200)) &&
+             data.usedDeepThinking is bool &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
     function isValidPublicProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
              data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
              data.level is string && data.level.size() >= 1 && data.level.size() <= 80 &&
              data.school is string && data.school.size() >= 1 && data.school.size() <= 160 &&
+             (!('mascotId' in data) || (data.mascotId is string && data.mascotId.size() <= 40)) &&
+             (!('mascotBlendHex' in data) || (data.mascotBlendHex is string && data.mascotBlendHex.size() <= 12)) &&
              data.points is int && data.points >= 0 && data.points <= 1000000 &&
              data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEmailDirectory(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 4 &&
+             data.level is string && data.level.size() >= 1 && data.level.size() <= 80 &&
+             data.school is string && data.school.size() >= 1 && data.school.size() <= 160 &&
+             (!('mascotId' in data) || (data.mascotId is string && data.mascotId.size() <= 40)) &&
+             (!('mascotBlendHex' in data) || (data.mascotBlendHex is string && data.mascotBlendHex.size() <= 12)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -115,6 +144,7 @@ service cloud.firestore {
              data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 40 &&
              data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 160 &&
              (!('challengeDateKey' in data) || (data.challengeDateKey is string && data.challengeDateKey.size() <= 20)) &&
+             (!('isOpenInvite' in data) || (data.isOpenInvite is bool)) &&
              data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 10 &&
              data.questions[0] is map &&
              data.status in ['pending', 'active', 'finished', 'declined'] &&
@@ -163,7 +193,7 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'createdAt', 'updatedAt']) &&
                        isValidUserAccount(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
@@ -171,8 +201,21 @@ service cloud.firestore {
                        isValidUserAccount(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /aiMessages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['conversationId', 'conversationTitle', 'subjectId', 'topicName', 'role', 'content', 'usedDeepThinking', 'createdAtMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['conversationId', 'conversationTitle', 'subjectId', 'topicName', 'role', 'content', 'sourceDocName', 'usedDeepThinking', 'createdAtMs', 'createdAt']) &&
+                         isValidAiMessage(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(messageId) && request.auth.uid == userId;
+      }
     }
 
     // 5. Public classmate directory (NO PII — no email/birthDate/address)
@@ -184,15 +227,34 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'initials', 'level', 'school', 'points', 'streakDays', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'initials', 'level', 'school', 'points', 'streakDays', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'initials', 'level', 'school', 'mascotId', 'mascotBlendHex', 'points', 'streakDays', 'updatedAt']) &&
                        isValidPublicProfile(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
                        request.auth.uid == userId &&
                        isValidPublicProfile(incoming()) &&
                        incoming().userId == existing().userId &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials', 'level', 'school', 'points', 'streakDays', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials', 'level', 'school', 'mascotId', 'mascotBlendHex', 'points', 'streakDays', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 5b. Private SHA-256 email lookup for WhatsApp-style email chat (no list/scraping, no raw email stored)
+    match /emailDirectory/{emailHash} {
+      allow get: if isSignedIn() && emailHash.matches('^[a-f0-9]{64}$');
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                       emailHash.matches('^[a-f0-9]{64}$') &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'initials', 'level', 'school', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'initials', 'level', 'school', 'mascotId', 'mascotBlendHex', 'updatedAt']) &&
+                       isValidEmailDirectory(incoming());
+      allow update: if isSignedIn() &&
+                       emailHash.matches('^[a-f0-9]{64}$') &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'initials', 'level', 'school', 'mascotId', 'mascotBlendHex', 'updatedAt']) &&
+                       isValidEmailDirectory(incoming());
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
     }
 
     // 6. Friend requests & accepted links
@@ -249,9 +311,10 @@ service cloud.firestore {
       }
     }
 
-    // 8. Real-time multiplayer classmate challenges
+    // 8. Real-time multiplayer classmate challenges (supports direct & open shareable invite links)
     match /challenges/{challengeId} {
-      allow get: if isSignedIn() && isValidId(challengeId) && request.auth.uid in existing().memberUids;
+      allow get: if isSignedIn() && isValidId(challengeId) &&
+                    (request.auth.uid in existing().memberUids || (('isOpenInvite' in existing()) && existing().isOpenInvite == true));
       allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
       allow create: if isSignedIn() &&
                        isValidId(challengeId) &&
@@ -264,27 +327,43 @@ service cloud.firestore {
                        incoming().opponentCorrect == 0 &&
                        incoming().opponentFinished == false &&
                        incoming().keys().hasAll(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'challengeDateKey', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'challengeDateKey', 'isOpenInvite', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
                        isValidChallenge(incoming());
       allow update: if isSignedIn() &&
                        isValidId(challengeId) &&
                        isValidChallenge(incoming()) &&
                        !(existing().status in ['finished', 'declined']) &&
                        incoming().creatorId == existing().creatorId &&
-                       incoming().opponentId == existing().opponentId &&
-                       incoming().memberUids == existing().memberUids &&
                        incoming().subjectId == existing().subjectId &&
                        incoming().topicTitle == existing().topicTitle &&
                        incoming().questions == existing().questions &&
                        incoming().createdAt == existing().createdAt &&
                        (
+                         // Action: Claim open invite link slot as opponent
+                         (('isOpenInvite' in existing()) &&
+                          existing().isOpenInvite == true &&
+                          existing().opponentId == 'open' &&
+                          request.auth.uid != existing().creatorId &&
+                          incoming().opponentId == request.auth.uid &&
+                          request.auth.uid in incoming().memberUids &&
+                          existing().creatorId in incoming().memberUids &&
+                          incoming().status == 'active' &&
+                          incoming().creatorCompleted == existing().creatorCompleted &&
+                          incoming().creatorCorrect == existing().creatorCorrect &&
+                          incoming().creatorTimeSec == existing().creatorTimeSec &&
+                          incoming().creatorFinished == existing().creatorFinished &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['opponentId', 'opponentName', 'memberUids', 'status', 'updatedAt'])) ||
                          // Action: Opponent accepts or declines pending invite
-                         (request.auth.uid == existing().opponentId &&
+                         (incoming().opponentId == existing().opponentId &&
+                          incoming().memberUids == existing().memberUids &&
+                          request.auth.uid == existing().opponentId &&
                           existing().status == 'pending' &&
                           incoming().status in ['active', 'declined'] &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
                          // Action: Creator updates own progress
-                         (request.auth.uid == existing().creatorId &&
+                         (incoming().opponentId == existing().opponentId &&
+                          incoming().memberUids == existing().memberUids &&
+                          request.auth.uid == existing().creatorId &&
                           existing().status in ['pending', 'active'] &&
                           incoming().opponentCompleted == existing().opponentCompleted &&
                           incoming().opponentCorrect == existing().opponentCorrect &&
@@ -292,7 +371,9 @@ service cloud.firestore {
                           incoming().opponentFinished == existing().opponentFinished &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'status', 'updatedAt'])) ||
                          // Action: Opponent updates own progress
-                         (request.auth.uid == existing().opponentId &&
+                         (incoming().opponentId == existing().opponentId &&
+                          incoming().memberUids == existing().memberUids &&
+                          request.auth.uid == existing().opponentId &&
                           existing().status in ['pending', 'active'] &&
                           incoming().creatorCompleted == existing().creatorCompleted &&
                           incoming().creatorCorrect == existing().creatorCorrect &&

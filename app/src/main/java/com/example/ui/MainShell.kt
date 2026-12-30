@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,6 +81,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.cloud.attemptAutoGoogleSignIn
@@ -87,6 +91,7 @@ import com.example.data.cloud.launchInteractiveGoogleSignIn
 import com.example.data.cloud.signOutFromGoogle
 import com.example.data.db.UserProfileEntity
 import com.example.data.model.CommercialDemoCatalog
+import com.example.data.model.MascotCatalog
 import com.example.notifications.PiuNotificationHelper
 import com.example.ui.components.PiuBrandIcon
 import com.example.ui.components.RemindersAndStreakDialog
@@ -101,6 +106,7 @@ import com.example.ui.screens.FriendChallengeScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveCloudDuelScreen
 import com.example.ui.screens.LoginScreen
+import com.example.ui.screens.MascotShopScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.PlansScreen
 import com.example.ui.screens.ProfileScreen
@@ -112,6 +118,8 @@ import com.example.ui.screens.SponsorsScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SubjectsScreen
 import com.example.ui.screens.TasksScreen
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuCoral
 import com.google.firebase.Firebase
@@ -125,14 +133,6 @@ private data class MainTab(
     val testTag: String
 )
 
-private val mainTabs = listOf(
-    MainTab("Inici", Icons.Rounded.Home, "nav_home"),
-    MainTab("Assignatures", Icons.AutoMirrored.Rounded.MenuBook, "nav_subjects"),
-    MainTab("Tasques", Icons.Rounded.CheckCircle, "nav_tasks"),
-    MainTab("Estudi IA", Icons.Rounded.AutoAwesome, "nav_ai_studio"),
-    MainTab("Perfil", Icons.Rounded.Person, "nav_profile")
-)
-
 private sealed interface SubScreen {
     data class SubjectDetail(val subjectId: String) : SubScreen
     data object Notes : SubScreen
@@ -141,6 +141,7 @@ private sealed interface SubScreen {
     data class Communication(val initialSubjectId: String? = null) : SubScreen
     data object Challenges : SubScreen
     data object FriendChallenge : SubScreen
+    data object MascotShop : SubScreen
     data class Social(val initialTab: Int = 0) : SubScreen
     data object DailyQuizPlay : SubScreen
     data class LiveCloudDuel(val challengeId: String) : SubScreen
@@ -154,6 +155,8 @@ private sealed interface SubScreen {
 fun PiuApuntsApp(
     vm: PiuApuntsViewModel,
     pendingOpenRoute: String? = null,
+    pendingConversationId: String? = null,
+    pendingChallengeId: String? = null,
     onConsumeOpenRoute: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -164,9 +167,12 @@ fun PiuApuntsApp(
     val sessionEmail by vm.sessionEmail.collectAsStateWithLifecycle()
     val userProfile by vm.userProfile.collectAsStateWithLifecycle()
     val authError by vm.authError.collectAsStateWithLifecycle()
+    val isEmailAuthLoading by vm.isEmailAuthLoading.collectAsStateWithLifecycle()
     val firstPasswordEmail by vm.needsFirstPasswordSetupEmail.collectAsStateWithLifecycle()
     val regDraft by vm.regDraft.collectAsStateWithLifecycle()
     val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val currentAppLang = AppLanguage.fromCode(settings.languageCode)
 
     var firebaseUid by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
     var autoAuthChecked by remember { mutableStateOf(false) }
@@ -229,6 +235,9 @@ fun PiuApuntsApp(
 
     fun performFullLogout() {
         vm.setCloudProgressSyncListener(null)
+        vm.setCloudLanguageSyncListener(null)
+        vm.setCloudMascotSyncListener(null)
+        vm.setCloudAiSyncListeners(null, null)
         if (Firebase.auth.currentUser != null) {
             signOutFromGoogle(credentialManager, scope) {
                 firebaseUid = null
@@ -263,7 +272,7 @@ fun PiuApuntsApp(
     }
 
     val activeUid = firebaseUid
-    if (activeUid != null) {
+    if (activeUid != null && !isEmailAuthLoading) {
         key(activeUid) {
             val cloudVm: CloudSocialViewModel = viewModel(
                 key = "cloud_$activeUid",
@@ -275,6 +284,7 @@ fun PiuApuntsApp(
             val isSavingOnboarding by cloudVm.isSavingOnboarding.collectAsStateWithLifecycle()
             val socialError by cloudVm.socialError.collectAsStateWithLifecycle()
             val socialToast by cloudVm.socialToast.collectAsStateWithLifecycle()
+            val cloudAiMessages by cloudVm.cloudAiMessages.collectAsStateWithLifecycle()
 
             LaunchedEffect(socialToast) {
                 val msg = socialToast ?: return@LaunchedEffect
@@ -287,12 +297,56 @@ fun PiuApuntsApp(
                 vm.ensureLocalSessionForCloudUser(acc)
             }
 
-            DisposableEffect(cloudVm) {
-                vm.setCloudProgressSyncListener { points, streak, today, weeklyCsv ->
-                    cloudVm.syncProgressFromLocal(points, streak, today, weeklyCsv)
+            LaunchedEffect(cloudAiMessages, userProfile?.email) {
+                if (userProfile != null && cloudAiMessages.isNotEmpty()) {
+                    vm.hydrateCloudAiMessages(cloudAiMessages)
                 }
+            }
+
+            DisposableEffect(cloudVm) {
+                vm.setCloudProgressSyncListener { points, streak, today, weeklyCsv, lastActiveDateKey ->
+                    cloudVm.syncProgressFromLocal(points, streak, today, weeklyCsv, lastActiveDateKey)
+                }
+                vm.setCloudLanguageSyncListener { code ->
+                    cloudVm.syncLanguageToCloud(code)
+                }
+                vm.setCloudMascotSyncListener { mascotId, blendHex ->
+                    val current = userProfile
+                    if (current != null) {
+                        cloudVm.syncMascotToCloud(
+                            mascotId = mascotId,
+                            blendHex = blendHex,
+                            displayName = current.fullName,
+                            level = current.level,
+                            school = current.school,
+                            email = current.email
+                        )
+                    }
+                }
+                vm.setCloudAiSyncListeners(
+                    onSave = { msgId, convId, convTitle, subjId, topic, role, content, srcDoc, deep, ts ->
+                        cloudVm.saveCloudAiMessage(
+                            messageId = msgId,
+                            conversationId = convId,
+                            conversationTitle = convTitle,
+                            subjectId = subjId,
+                            topicName = topic,
+                            role = role,
+                            content = content,
+                            sourceDocName = srcDoc,
+                            usedDeepThinking = deep,
+                            createdAtMs = ts
+                        )
+                    },
+                    onDelete = { convId ->
+                        cloudVm.deleteCloudConversation(convId)
+                    }
+                )
                 onDispose {
                     vm.setCloudProgressSyncListener(null)
+                    vm.setCloudLanguageSyncListener(null)
+                    vm.setCloudMascotSyncListener(null)
+                    vm.setCloudAiSyncListeners(null, null)
                 }
             }
 
@@ -324,9 +378,11 @@ fun PiuApuntsApp(
                         CloudOnboardingDialog(
                             initialEmail = fbUser?.email.orEmpty(),
                             initialDisplayName = fbUser?.displayName.orEmpty(),
+                            currentLanguage = currentAppLang,
+                            onSelectLanguage = { vm.setLanguage(it.code) },
                             isSaving = isSavingOnboarding,
                             error = socialError,
-                            onComplete = { fn, ln, level, school, muni, comarca, subjects ->
+                            onComplete = { fn, ln, level, school, schoolLoc, muni, comarca, subjects ->
                                 cloudVm.completeOnboarding(
                                     email = fbUser?.email.orEmpty(),
                                     firstName = fn,
@@ -335,6 +391,8 @@ fun PiuApuntsApp(
                                     school = school,
                                     municipality = muni,
                                     comarca = comarca,
+                                    schoolLocation = schoolLoc,
+                                    languageCode = currentAppLang.code,
                                     selectedSubjects = subjects
                                 ) { createdAccount ->
                                     vm.ensureLocalSessionForCloudUser(createdAccount)
@@ -361,6 +419,8 @@ fun PiuApuntsApp(
                         user = currentUser,
                         snackbarHostState = snackbarHostState,
                         pendingOpenRoute = pendingOpenRoute,
+                        pendingConversationId = pendingConversationId,
+                        pendingChallengeId = pendingChallengeId,
                         onConsumeOpenRoute = onConsumeOpenRoute,
                         onRequestGoogleSignIn = ::triggerGoogleSignIn,
                         onLogout = ::performFullLogout
@@ -389,6 +449,7 @@ fun PiuApuntsApp(
                     RegisterScreen(
                         draft = regDraft,
                         authError = authError,
+                        isLoading = isEmailAuthLoading,
                         onUpdateDraft = vm::updateRegistrationDraft,
                         onValidateStep = vm::validateRegistrationStep,
                         onCompleteRegistration = {
@@ -403,9 +464,13 @@ fun PiuApuntsApp(
                     LoginScreen(
                         authError = googleError ?: authError,
                         isGoogleLoading = isGoogleLoading,
+                        isEmailLoading = isEmailAuthLoading,
                         firstPasswordEmail = firstPasswordEmail,
+                        currentLanguage = currentAppLang,
+                        onSelectLanguage = { vm.setLanguage(it.code) },
                         onGoogleSignIn = ::triggerGoogleSignIn,
                         onLogin = vm::login,
+                        onSendPasswordReset = vm::sendPasswordReset,
                         onSetFirstPassword = vm::completeFirstTimePassword,
                         onDismissFirstPassword = vm::dismissFirstPasswordSetup,
                         onClearError = {
@@ -450,6 +515,8 @@ fun PiuApuntsApp(
         user = currentUser,
         snackbarHostState = snackbarHostState,
         pendingOpenRoute = pendingOpenRoute,
+        pendingConversationId = pendingConversationId,
+        pendingChallengeId = pendingChallengeId,
         onConsumeOpenRoute = onConsumeOpenRoute,
         onRequestGoogleSignIn = ::triggerGoogleSignIn,
         onLogout = ::performFullLogout
@@ -463,6 +530,8 @@ private fun AuthenticatedMainShell(
     user: UserProfileEntity,
     snackbarHostState: SnackbarHostState,
     pendingOpenRoute: String?,
+    pendingConversationId: String?,
+    pendingChallengeId: String?,
     onConsumeOpenRoute: () -> Unit,
     onRequestGoogleSignIn: () -> Unit,
     onLogout: () -> Unit
@@ -477,9 +546,20 @@ private fun AuthenticatedMainShell(
     val challenges by vm.challenges.collectAsStateWithLifecycle()
     val achievements by vm.achievements.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val strings = LocalAppStrings.current
+    val mainTabs = remember(strings) {
+        listOf(
+            MainTab(strings.navHome, Icons.Rounded.Home, "nav_home"),
+            MainTab(strings.navSubjects, Icons.AutoMirrored.Rounded.MenuBook, "nav_subjects"),
+            MainTab(strings.navTasks, Icons.Rounded.CheckCircle, "nav_tasks"),
+            MainTab(strings.navAiStudio, Icons.Rounded.AutoAwesome, "nav_ai_studio"),
+            MainTab(strings.navProfile, Icons.Rounded.Person, "nav_profile")
+        )
+    }
 
     val activeConversationId by vm.activeConversationId.collectAsStateWithLifecycle()
     val aiSelectedSubjectId by vm.aiSelectedSubjectId.collectAsStateWithLifecycle()
+    val aiSelectedTopic by vm.aiSelectedTopic.collectAsStateWithLifecycle()
     val aiSelectedNoteIds by vm.aiSelectedNoteIds.collectAsStateWithLifecycle()
     val deepThinkingEnabled by vm.deepThinkingEnabled.collectAsStateWithLifecycle()
     val aiState by vm.aiState.collectAsStateWithLifecycle()
@@ -539,14 +619,65 @@ private fun AuthenticatedMainShell(
         }
     }
 
-    LaunchedEffect(pendingOpenRoute, cloudVm) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppInForeground by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isAppInForeground = true
+                Lifecycle.Event.ON_STOP -> isAppInForeground = false
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            vm.setUiVisibility(appInForeground = false, aiStudioVisible = false)
+        }
+    }
+    LaunchedEffect(isAppInForeground, pagerState.currentPage, activeSubScreen) {
+        vm.setUiVisibility(
+            appInForeground = isAppInForeground,
+            aiStudioVisible = isAppInForeground && pagerState.currentPage == 3 && activeSubScreen == null
+        )
+    }
+
+    LaunchedEffect(pendingOpenRoute, pendingConversationId, pendingChallengeId, cloudVm) {
         when (pendingOpenRoute) {
             "daily_challenge", "social_challenges" -> {
                 openSocial(2)
                 onConsumeOpenRoute()
             }
+            "challenge_link" -> {
+                val cid = pendingChallengeId
+                if (cid.isNullOrBlank()) {
+                    onConsumeOpenRoute()
+                } else if (cloudVm == null) {
+                    showGoogleRequiredDialog = true
+                    onConsumeOpenRoute()
+                } else {
+                    cloudVm.joinChallengeById(cid, user.fullName) { joinedId ->
+                        activeSubScreen = SubScreen.LiveCloudDuel(joinedId)
+                    }
+                    onConsumeOpenRoute()
+                }
+            }
             "social_friends" -> {
                 openSocial(0)
+                onConsumeOpenRoute()
+            }
+            "ai_studio" -> {
+                if (!pendingConversationId.isNullOrBlank()) {
+                    vm.openConversation(pendingConversationId)
+                }
+                activeSubScreen = null
+                scope.launch { pagerState.animateScrollToPage(3) }
+                onConsumeOpenRoute()
+            }
+            "ai_quiz" -> {
+                if (activeQuiz != null) {
+                    activeSubScreen = SubScreen.Quiz
+                }
                 onConsumeOpenRoute()
             }
         }
@@ -648,11 +779,14 @@ private fun AuthenticatedMainShell(
                         allMessages = aiMessages,
                         activeConversationId = activeConversationId,
                         selectedSubjectId = aiSelectedSubjectId,
+                        selectedTopic = aiSelectedTopic,
                         selectedNoteIds = aiSelectedNoteIds,
                         deepThinkingEnabled = deepThinkingEnabled,
                         aiState = aiState,
                         isGeneratingQuiz = isGeneratingAiQuiz,
+                        isCloudSynced = cloudVm != null,
                         onSelectSubject = vm::selectAiSubject,
+                        onTopicChange = vm::setAiTopic,
                         onToggleNote = vm::toggleAiNoteSelection,
                         onClearNotes = vm::clearAiNotesSelection,
                         onImportNoteForAi = { uri, subjId, topic ->
@@ -662,6 +796,7 @@ private fun AuthenticatedMainShell(
                         onSendPrompt = vm::askAiAssistant,
                         onNewConversation = vm::startNewConversation,
                         onOpenConversation = vm::openConversation,
+                        onDeleteConversation = vm::deleteConversation,
                         onSaveToNotes = vm::saveAiSummaryToNotes,
                         onCopyFeedback = vm::showToast,
                         planName = currentPlan.name,
@@ -685,6 +820,7 @@ private fun AuthenticatedMainShell(
                         onOpenCalendar = { activeSubScreen = SubScreen.Calendar },
                         onOpenCommunication = { activeSubScreen = SubScreen.Communication(null) },
                         onOpenChallenges = { activeSubScreen = SubScreen.Challenges },
+                        onOpenMascotShop = { activeSubScreen = SubScreen.MascotShop },
                         onOpenSocial = { openSocial(0) },
                         onOpenFriendChallenge = { activeSubScreen = SubScreen.FriendChallenge },
                         onOpenPlans = { activeSubScreen = SubScreen.Plans },
@@ -903,7 +1039,9 @@ private fun AuthenticatedMainShell(
                         challenges = challenges,
                         achievements = achievements,
                         selectedMascotFrame = settings.mascotFrame,
+                        streakShields = settings.streakShields,
                         onSelectMascotFrame = vm::setMascotFrame,
+                        onOpenMascotShop = { activeSubScreen = SubScreen.MascotShop },
                         onClaimChallenge = vm::claimChallenge,
                         onAdvanceChallenge = vm::advanceDailyChallenge,
                         onOpenFriendChallenge = { activeSubScreen = SubScreen.FriendChallenge },
@@ -914,6 +1052,21 @@ private fun AuthenticatedMainShell(
                         userName = user.firstName,
                         onChallengeCompleted = vm::recordFriendChallengeReward,
                         onBack = { activeSubScreen = SubScreen.Challenges }
+                    )
+                    SubScreen.MascotShop -> MascotShopScreen(
+                        points = user.points,
+                        streakDays = user.streakDays,
+                        streakShields = settings.streakShields,
+                        selectedMascotId = settings.selectedMascotId,
+                        unlockedMascotIds = MascotCatalog.parseUnlockedIds(settings.unlockedMascotIdsCsv),
+                        blendColorArgb = settings.mascotBlendColorArgb,
+                        selectedMascotFrame = settings.mascotFrame,
+                        onSelectMascot = vm::selectMascot,
+                        onUnlockMascot = vm::unlockMascot,
+                        onChangeBlendColor = vm::setMascotBlendColor,
+                        onSelectMascotFrame = vm::setMascotFrame,
+                        onBuyStreakShield = vm::buyStreakShield,
+                        onBack = { activeSubScreen = null }
                     )
                     is SubScreen.Social -> {
                         if (cloudVm == null) {
@@ -937,6 +1090,10 @@ private fun AuthenticatedMainShell(
                                 socialError = socialError,
                                 onClearError = cloudVm::clearError,
                                 onSendFriendRequest = { target -> cloudVm.sendFriendRequest(user.fullName, target) },
+                                onAddFriendByEmail = { emailInput -> cloudVm.addFriendByEmail(user.fullName, emailInput) },
+                                onStartChatByEmail = { emailInput ->
+                                    cloudVm.findAndOpenChatByEmail(emailInput) { _, _, _ -> }
+                                },
                                 onRespondFriendRequest = cloudVm::respondFriendRequest,
                                 onRemoveFriendship = cloudVm::removeFriendship,
                                 onOpenChat = cloudVm::openChat,
@@ -944,7 +1101,7 @@ private fun AuthenticatedMainShell(
                                 onSendTextMessage = { text -> cloudVm.sendTextMessage(user.fullName, text) },
                                 onSendAttachmentUri = { uri -> cloudVm.sendAttachmentFromUri(user.fullName, uri) },
                                 onOpenAttachment = cloudVm::openAttachment,
-                                onGenerateDailyChallenge = cloudVm::generateTodayDailyChallenge,
+                                onGenerateDailyChallenge = { cloudVm.generateTodayDailyChallenge(settings.languageCode) },
                                 onPlayDailyChallenge = {
                                     if (dailyChallenge != null) {
                                         activeSubScreen = SubScreen.DailyQuizPlay
@@ -952,6 +1109,18 @@ private fun AuthenticatedMainShell(
                                 },
                                 onCreateChallenge = { opp, subjId, useDaily ->
                                     cloudVm.createFriendChallenge(user.fullName, opp, subjId, useDaily) { newId ->
+                                        activeSubScreen = SubScreen.LiveCloudDuel(newId)
+                                    }
+                                },
+                                onCreateOpenChallengeLink = { subjId, useDaily ->
+                                    cloudVm.createOpenChallengeWithLink(user.fullName, subjId, useDaily) { newId, topicTitle ->
+                                        val shareMsg = MascotCatalog.buildChallengeShareMessage(newId, topicTitle, user.fullName)
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "Repte PiuApunts: $topicTitle")
+                                            putExtra(Intent.EXTRA_TEXT, shareMsg)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Comparteix l'enllaç del repte"))
                                         activeSubScreen = SubScreen.LiveCloudDuel(newId)
                                     }
                                 },
@@ -1049,8 +1218,18 @@ private fun AuthenticatedMainShell(
                                 vm.showToast("Recordatori de ratxa enviat!")
                             }
                         },
-                        onUpdateProfile = { fn, ln, lv, sch, muni, com, subjs ->
-                            vm.updateProfile(fn, ln, lv, sch, muni, com, subjs)
+                        onLanguageChange = { vm.setLanguage(it.code) },
+                        onUpdateProfile = { fn, ln, lv, sch, loc, muni, com, subjs ->
+                            vm.updateProfile(
+                                firstName = fn,
+                                lastName = ln,
+                                level = lv,
+                                school = sch,
+                                municipality = muni,
+                                comarca = com,
+                                schoolLocation = loc,
+                                subjects = subjs
+                            )
                             cloudVm?.syncProfileDetails(
                                 email = user.email,
                                 firstName = fn,
@@ -1059,6 +1238,9 @@ private fun AuthenticatedMainShell(
                                 school = sch,
                                 municipality = muni,
                                 comarca = com,
+                                schoolLocation = loc,
+                                languageCode = settings.languageCode,
+                                lastActiveDateKey = user.lastActiveDateKey,
                                 selectedSubjectsCsv = subjs.joinToString("|"),
                                 points = user.points,
                                 streakDays = user.streakDays,
@@ -1128,8 +1310,9 @@ private fun MainTopBar(
                 PiuBrandIcon(size = 32.dp)
                 Spacer(Modifier.width(10.dp))
             }
+            val strings = LocalAppStrings.current
             Text(
-                text = if (showBrandIcon && title == "Inici") "PiuApunts" else title,
+                text = if (showBrandIcon && title == strings.navHome) "PiuApunts" else title,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

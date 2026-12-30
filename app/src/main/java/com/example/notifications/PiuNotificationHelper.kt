@@ -20,12 +20,15 @@ import java.util.Calendar
 
 private const val TAG = "PiuNotifications"
 const val EXTRA_OPEN_ROUTE = "open_route"
+const val EXTRA_CONVERSATION_ID = "open_conversation_id"
 
 object PiuNotificationHelper {
     const val CHANNEL_STREAK = "piu_streak_reminders"
     const val CHANNEL_SOCIAL = "piu_social_invites"
+    const val CHANNEL_AI = "piu_ai_results"
     private const val STREAK_ALARM_REQUEST = 4001
     private const val STREAK_NOTIFICATION_ID = 4002
+    private const val AI_QUIZ_NOTIFICATION_ID = 4003
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -44,8 +47,16 @@ object PiuNotificationHelper {
             ).apply {
                 description = "T'avisa quan un company t'invita a un repte o t'envia una sol·licitud d'amistat."
             }
+            val aiChannel = NotificationChannel(
+                CHANNEL_AI,
+                "Respostes d'Estudi IA",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "T'avisa quan la IA acaba una explicació, resum o test mentre ets fora del xat."
+            }
             manager.createNotificationChannel(streakChannel)
             manager.createNotificationChannel(socialChannel)
+            manager.createNotificationChannel(aiChannel)
         }
     }
 
@@ -58,17 +69,82 @@ object PiuNotificationHelper {
         }
     }
 
-    private fun buildLaunchIntent(context: Context, route: String): PendingIntent {
+    private fun buildLaunchIntent(
+        context: Context,
+        route: String,
+        conversationId: String? = null
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_ROUTE, route)
+            if (!conversationId.isNullOrBlank()) {
+                putExtra(EXTRA_CONVERSATION_ID, conversationId)
+            }
         }
+        val reqCode = (route + (conversationId.orEmpty())).hashCode()
         return PendingIntent.getActivity(
             context,
-            route.hashCode(),
+            reqCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    fun showAiResponseReadyNotification(
+        context: Context,
+        conversationId: String,
+        conversationTitle: String,
+        subjectName: String,
+        previewText: String
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+        val cleanPreview = previewText
+            .replace(Regex("[#*_`>]+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(140)
+        val body = if (cleanPreview.isNotBlank()) {
+            "$subjectName · $cleanPreview"
+        } else {
+            "$subjectName · «$conversationTitle» ja té la resposta preparada."
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_AI)
+            .setSmallIcon(R.drawable.piu_app_icon)
+            .setContentTitle("Estudi IA ha acabat!")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(buildLaunchIntent(context, "ai_studio", conversationId))
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(("ai_$conversationId").hashCode(), notification)
+        }.onFailure { Log.w(TAG, "Unable to show AI response notification", it) }
+    }
+
+    fun showAiQuizReadyNotification(
+        context: Context,
+        subjectName: String,
+        topicTitle: String
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+        val body = "El teu qüestionari de $subjectName ($topicTitle) ja està llest per jugar!"
+        val notification = NotificationCompat.Builder(context, CHANNEL_AI)
+            .setSmallIcon(R.drawable.piu_app_icon)
+            .setContentTitle("Test IA preparat!")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(buildLaunchIntent(context, "ai_quiz"))
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(AI_QUIZ_NOTIFICATION_ID, notification)
+        }.onFailure { Log.w(TAG, "Unable to show AI quiz notification", it) }
     }
 
     fun showStreakReminder(context: Context, streakDays: Int) {

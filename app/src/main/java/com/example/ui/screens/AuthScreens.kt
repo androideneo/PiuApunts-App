@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Info
@@ -41,6 +42,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
@@ -48,7 +50,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -78,6 +79,10 @@ import com.example.ui.components.PiuBrandIcon
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
 import com.example.ui.components.PiuProgressBar
+import com.example.ui.i18n.AppLanguage
+import com.example.ui.i18n.LanguagePickerDialog
+import com.example.ui.i18n.LanguageQuickChip
+import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuTurquoise
 
@@ -85,9 +90,13 @@ import com.example.ui.theme.PiuTurquoise
 fun LoginScreen(
     authError: String?,
     isGoogleLoading: Boolean,
+    isEmailLoading: Boolean = false,
     firstPasswordEmail: String?,
+    currentLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit,
     onGoogleSignIn: () -> Unit,
     onLogin: (String, String, Boolean) -> Unit,
+    onSendPasswordReset: (String) -> Unit = {},
     onSetFirstPassword: (String, String, Boolean) -> Unit,
     onDismissFirstPassword: () -> Unit,
     onClearError: () -> Unit,
@@ -98,8 +107,18 @@ fun LoginScreen(
     var rememberMe by rememberSaveable { mutableStateOf(true) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var showForgotDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     val extras = LocalPiuExtras.current
+    val strings = LocalAppStrings.current
+
+    if (showLanguageDialog) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelect = onSelectLanguage,
+            onDismiss = { showLanguageDialog = false }
+        )
+    }
 
     if (firstPasswordEmail != null) {
         FirstTimePasswordDialog(
@@ -111,17 +130,40 @@ fun LoginScreen(
     }
 
     if (showForgotDialog) {
+        var resetEmail by remember(email) { mutableStateOf(email) }
         AlertDialog(
             onDismissRequest = { showForgotDialog = false },
             icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-            title = { Text("Recuperació de contrasenya") },
+            title = { Text("Recuperar contrasenya") },
             text = {
-                Text(
-                    "En aquesta versió de prototip local, les contrasenyes es desen xifrades al dispositiu sense servidor extern. Per a la versió final s'integrarà recuperació segura amb el centre educatiu."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "T'enviarem un enllaç de Firebase al teu correu per restablir la contrasenya de PiuApunts (no canvia la contrasenya de Google)."
+                    )
+                    OutlinedTextField(
+                        value = resetEmail,
+                        onValueChange = { resetEmail = it },
+                        label = { Text(strings.emailLabel) },
+                        placeholder = { Text("el-teu@correu.cat") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
-                TextButton(onClick = { showForgotDialog = false }) { Text("D'acord") }
+                Button(
+                    onClick = {
+                        onSendPasswordReset(resetEmail)
+                        showForgotDialog = false
+                    },
+                    enabled = resetEmail.contains("@")
+                ) {
+                    Text("Envia l'enllaç")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showForgotDialog = false }) { Text("Cancel·la") }
             }
         )
     }
@@ -147,6 +189,11 @@ fun LoginScreen(
                         .verticalScroll(rememberScrollState()),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    LanguageQuickChip(
+                        currentLanguage = currentLanguage,
+                        onClick = { showLanguageDialog = true }
+                    )
+                    Spacer(Modifier.height(14.dp))
                     LoginBrandHeader(centered = true)
                 }
                 Box(
@@ -161,6 +208,7 @@ fun LoginScreen(
                         rememberMe = rememberMe,
                         passwordVisible = passwordVisible,
                         isGoogleLoading = isGoogleLoading,
+                        isEmailLoading = isEmailLoading,
                         authError = authError,
                         onGoogleSignIn = onGoogleSignIn,
                         onEmailChange = { email = it; onClearError() },
@@ -182,7 +230,16 @@ fun LoginScreen(
                     .padding(horizontal = 20.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    LanguageQuickChip(
+                        currentLanguage = currentLanguage,
+                        onClick = { showLanguageDialog = true }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 LoginBrandHeader(centered = true)
                 Spacer(Modifier.height(22.dp))
                 LoginFormCard(
@@ -191,6 +248,7 @@ fun LoginScreen(
                     rememberMe = rememberMe,
                     passwordVisible = passwordVisible,
                     isGoogleLoading = isGoogleLoading,
+                    isEmailLoading = isEmailLoading,
                     authError = authError,
                     onGoogleSignIn = onGoogleSignIn,
                     onEmailChange = { email = it; onClearError() },
@@ -208,7 +266,7 @@ fun LoginScreen(
                     color = extras.skySoft
                 ) {
                     Text(
-                        text = "Qualsevol compte de Google pot iniciar sessió per activar companys, xat, reptes reals i el test diari amb IA. El registre per correu/contrasenya local accepta qualsevol adreça.",
+                        text = "Pots iniciar sessió al núvol amb Google o amb el correu i la contrasenya de PiuApunts que creïs a «Registra't» (sincronitzat amb la web). No escriguis mai la contrasenya real de Google aquí.",
                         style = MaterialTheme.typography.bodySmall,
                         color = extras.onSkySoft,
                         textAlign = TextAlign.Center,
@@ -236,15 +294,16 @@ private fun LoginBrandHeader(centered: Boolean) {
         Spacer(Modifier.height(18.dp))
         PiuMascot(mood = MascotMood.HAPPY, size = 112.dp)
         Spacer(Modifier.height(18.dp))
+        val strings = LocalAppStrings.current
         Text(
-            text = "Aprendre cada dia, al teu ritme.",
+            text = strings.loginHeroHeadline,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Organitza els teus apunts, descobreix què necessites repassar i supera nous reptes.",
+            text = strings.loginHeroSubtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = if (centered) TextAlign.Center else TextAlign.Start,
@@ -260,6 +319,7 @@ private fun LoginFormCard(
     rememberMe: Boolean,
     passwordVisible: Boolean,
     isGoogleLoading: Boolean,
+    isEmailLoading: Boolean,
     authError: String?,
     onGoogleSignIn: () -> Unit,
     onEmailChange: (String) -> Unit,
@@ -272,15 +332,16 @@ private fun LoginFormCard(
     modifier: Modifier = Modifier
 ) {
     val extras = LocalPiuExtras.current
+    val strings = LocalAppStrings.current
     PiuCard(modifier = modifier.fillMaxWidth()) {
         Text(
-            text = "Benvingut/da a PiuApunts",
+            text = strings.welcomeTitle,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Connecta el teu compte per sincronitzar progrés, companys, xat i reptes diaris.",
+            text = strings.welcomeSubtitle,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -306,11 +367,25 @@ private fun LoginFormCard(
                     color = extras.onActionTeal
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Connectant amb Google...")
+                Text(strings.connectingGoogle)
             } else {
-                Text("Continua amb Google (núvol i reptes)", style = MaterialTheme.typography.labelLarge)
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(strings.continueWithGoogle, style = MaterialTheme.typography.labelLarge)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = strings.googleSignInHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(Modifier.height(14.dp))
         Row(
@@ -319,15 +394,23 @@ private fun LoginFormCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-            Text("o accés local al dispositiu", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(strings.orLocalLogin, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = strings.localNoGooglePwdHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
 
         OutlinedTextField(
             value = email,
             onValueChange = onEmailChange,
-            label = { Text("Correu electrònic") },
+            label = { Text(strings.emailLabel) },
             placeholder = { Text("el-teu@correu.cat") },
             leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
             singleLine = true,
@@ -341,7 +424,7 @@ private fun LoginFormCard(
         OutlinedTextField(
             value = password,
             onValueChange = onPasswordChange,
-            label = { Text("Contrasenya") },
+            label = { Text(strings.passwordLabel) },
             leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
             trailingIcon = {
                 IconButton(onClick = onTogglePassword) {
@@ -373,11 +456,11 @@ private fun LoginFormCard(
                     .padding(end = 8.dp)
             ) {
                 Checkbox(checked = rememberMe, onCheckedChange = onRememberChange)
-                Text("Recorda'm", style = MaterialTheme.typography.bodySmall)
+                Text(strings.rememberMe, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onForgotClick) {
                 Text(
-                    "Has oblidat la contrasenya?",
+                    strings.forgotPassword,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -386,31 +469,68 @@ private fun LoginFormCard(
         }
 
         if (!authError.isNullOrBlank()) {
+            val isGoogleAddress = email.trim().lowercase().let {
+                it.endsWith("@gmail.com") || it.endsWith("@googlemail.com")
+            }
             Spacer(Modifier.height(8.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = authError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp)
-                )
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = authError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    if (isGoogleAddress && !isGoogleLoading) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = onGoogleSignIn,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = extras.actionTeal,
+                                contentColor = extras.onActionTeal
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("error_google_sign_in_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AccountCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.continueWithGoogle, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = onLoginClick,
+            enabled = !isEmailLoading && !isGoogleLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp)
                 .testTag("login_button"),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Text("Inicia la sessió", style = MaterialTheme.typography.labelLarge)
+            if (isEmailLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Verificant...", style = MaterialTheme.typography.labelLarge)
+            } else {
+                Text(strings.signInButton, style = MaterialTheme.typography.labelLarge)
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -421,7 +541,7 @@ private fun LoginFormCard(
                 .testTag("go_register_button")
         ) {
             Text(
-                "No tens compte? Registra't",
+                strings.createAccountCta,
                 style = MaterialTheme.typography.labelLarge,
                 color = PiuTurquoise
             )
@@ -493,6 +613,7 @@ private fun FirstTimePasswordDialog(
 fun RegisterScreen(
     draft: RegistrationDraft,
     authError: String?,
+    isLoading: Boolean = false,
     onUpdateDraft: ((RegistrationDraft) -> RegistrationDraft) -> Unit,
     onValidateStep: (Int) -> Boolean,
     onCompleteRegistration: () -> Unit,
@@ -629,6 +750,16 @@ fun RegisterScreen(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                OutlinedTextField(
+                                    value = draft.schoolLocation,
+                                    onValueChange = { v -> onUpdateDraft { it.copy(schoolLocation = v) } },
+                                    label = { Text(LocalAppStrings.current.schoolLocationLabel) },
+                                    placeholder = { Text(LocalAppStrings.current.schoolLocationPlaceholder) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("reg_school_location_input")
+                                )
                                 PiuDropdown(
                                     label = "Tipus de centre",
                                     selected = draft.schoolType,
@@ -708,6 +839,9 @@ fun RegisterScreen(
                                 SummaryLine("Correu", draft.email)
                                 SummaryLine("Estudis", "${draft.level} (${draft.stage})")
                                 SummaryLine("Centre", draft.customSchool.ifBlank { draft.school })
+                                if (draft.schoolLocation.isNotBlank()) {
+                                    SummaryLine(LocalAppStrings.current.schoolLocationLabel, draft.schoolLocation)
+                                }
                                 SummaryLine("Ubicació", "${draft.municipality}, ${draft.comarca} (${draft.province})")
                                 SummaryLine("Assignatures", "${draft.selectedSubjects.size} seleccionades")
                             }
@@ -755,15 +889,26 @@ fun RegisterScreen(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(),
+                        enabled = !isLoading,
                         modifier = Modifier
                             .weight(1.2f)
                             .height(48.dp)
                             .testTag(if (draft.step < totalSteps - 1) "reg_next_button" else "reg_create_button")
                     ) {
-                        Text(if (draft.step < totalSteps - 1) "Següent" else "Crear el meu compte")
-                        if (draft.step < totalSteps - 1) {
-                            Spacer(Modifier.width(6.dp))
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (isLoading && draft.step == totalSteps - 1) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Creant compte...")
+                        } else {
+                            Text(if (draft.step < totalSteps - 1) "Següent" else "Crear el meu compte")
+                            if (draft.step < totalSteps - 1) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -816,7 +961,7 @@ fun PiuDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
         )
         ExposedDropdownMenu(
             expanded = expanded,
@@ -840,6 +985,8 @@ fun PiuDropdown(
 fun CloudOnboardingDialog(
     initialEmail: String,
     initialDisplayName: String,
+    currentLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit,
     isSaving: Boolean,
     error: String?,
     onComplete: (
@@ -847,11 +994,13 @@ fun CloudOnboardingDialog(
         lastName: String,
         level: String,
         school: String,
+        schoolLocation: String,
         municipality: String,
         comarca: String,
         subjects: Set<String>
     ) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val parts = remember(initialDisplayName) {
         initialDisplayName.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     }
@@ -859,50 +1008,72 @@ fun CloudOnboardingDialog(
     var lastName by remember { mutableStateOf(parts.drop(1).joinToString(" ")) }
     var level by remember { mutableStateOf("4t d'ESO") }
     var school by remember { mutableStateOf("Institut Salvador Vilaseca (Reus)") }
+    var schoolLocation by remember { mutableStateOf("") }
     var comarca by remember { mutableStateOf("Baix Camp") }
     var municipality by remember { mutableStateOf("Reus") }
     var selectedSubjects by remember {
         mutableStateOf(EducationCatalog.subjects.map { it.name }.toSet())
     }
+    var showLangPicker by remember { mutableStateOf(false) }
+
+    if (showLangPicker) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelect = onSelectLanguage,
+            onDismiss = { showLangPicker = false }
+        )
+    }
 
     AlertDialog(
         onDismissRequest = {},
         icon = { PiuMascot(mood = MascotMood.HAPPY, size = 56.dp) },
-        title = { Text("Completa el teu perfil") },
+        title = { Text(strings.completeProfileTitle) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                LanguageQuickChip(
+                    currentLanguage = currentLanguage,
+                    onClick = { showLangPicker = true }
+                )
                 Text(
-                    "Sessió iniciada com a $initialEmail. Personalitza el teu curs i centre per aparèixer a la llista de companys.",
+                    "Sessió iniciada com a $initialEmail.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = firstName,
                     onValueChange = { firstName = it },
-                    label = { Text("Nom") },
+                    label = { Text(strings.firstNameLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("onboarding_first_name")
                 )
                 OutlinedTextField(
                     value = lastName,
                     onValueChange = { lastName = it },
-                    label = { Text("Cognoms") },
+                    label = { Text(strings.lastNameLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                PiuDropdown("Curs", level, EducationCatalog.levels, { level = it })
+                PiuDropdown(strings.courseLabel, level, EducationCatalog.levels, { level = it })
                 OutlinedTextField(
                     value = school,
                     onValueChange = { school = it },
-                    label = { Text("Centre educatiu") },
+                    label = { Text(strings.schoolLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = schoolLocation,
+                    onValueChange = { schoolLocation = it },
+                    label = { Text(strings.schoolLocationLabel) },
+                    placeholder = { Text(strings.schoolLocationPlaceholder) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("onboarding_school_location")
+                )
                 PiuDropdown(
-                    "Comarca",
+                    strings.comarcaLabel,
                     comarca,
                     EducationCatalog.comarquesByProvince["Tarragona"].orEmpty().ifEmpty { listOf("Baix Camp") },
                     { c ->
@@ -910,8 +1081,8 @@ fun CloudOnboardingDialog(
                         municipality = EducationCatalog.municipalitiesFor(c).firstOrNull() ?: municipality
                     }
                 )
-                PiuDropdown("Municipi", municipality, EducationCatalog.municipalitiesFor(comarca), { municipality = it })
-                Text("Assignatures", style = MaterialTheme.typography.labelMedium)
+                PiuDropdown(strings.municipalityLabel, municipality, EducationCatalog.municipalitiesFor(comarca), { municipality = it })
+                Text(strings.subjectsLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EducationCatalog.allSubjectNames.forEach { subj ->
                         val active = subj in selectedSubjects
@@ -937,6 +1108,7 @@ fun CloudOnboardingDialog(
                         lastName,
                         level,
                         school.ifBlank { "Institut Salvador Vilaseca (Reus)" },
+                        schoolLocation.trim(),
                         municipality,
                         comarca,
                         selectedSubjects.ifEmpty { EducationCatalog.subjects.map { it.name }.toSet() }
@@ -949,7 +1121,7 @@ fun CloudOnboardingDialog(
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(6.dp))
                 }
-                Text("Començar")
+                Text(strings.startButton)
             }
         }
     )
