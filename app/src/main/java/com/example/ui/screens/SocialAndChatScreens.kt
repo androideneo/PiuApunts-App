@@ -49,6 +49,8 @@ import com.example.ui.theme.Link
 import com.example.ui.theme.PersonAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import com.example.ui.theme.Leaderboard
+import com.example.ui.theme.LocalFireDepartment
 import com.example.ui.theme.SportsEsports
 import com.example.ui.theme.Timer
 import androidx.compose.material3.AlertDialog
@@ -149,7 +151,7 @@ fun SocialHubScreen(
     onOpenLiveChallenge: (CloudChallengeDoc) -> Unit,
     onBack: () -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var challengeOpponentTarget by remember { mutableStateOf<PublicProfile?>(null) }
     var showCreateChallengePicker by remember { mutableStateOf(false) }
     var showOpenLinkDialog by remember { mutableStateOf(false) }
@@ -305,6 +307,12 @@ fun SocialHubScreen(
                         },
                         modifier = Modifier.testTag("social_tab_challenges")
                     )
+                    Tab(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        text = { Text("Rànquing", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("social_tab_ranking")
+                    )
                 }
             }
         }
@@ -384,6 +392,10 @@ fun SocialHubScreen(
                 onOpenCreateLinkChallenge = { showOpenLinkDialog = true },
                 onRespondChallengeInvite = onRespondChallengeInvite,
                 onOpenLiveChallenge = onOpenLiveChallenge
+            )
+            3 -> GlobalRankingTabContent(
+                myUid = myUid,
+                publicProfiles = publicProfiles
             )
         }
     }
@@ -577,7 +589,7 @@ private fun FriendsTabContent(
             item {
                 PiuCard {
                     Text(
-                        "Encara no hi ha altres estudiants visibles al directori. Quan un amic iniciï sessió amb el seu compte de Google, apareixerà aquí!",
+                        "Els companys per defecte (@savi.cat) i la resta d'estudiants apareixeran aquí així que sincronitzin al núvol.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1238,26 +1250,45 @@ private fun RealChallengesTabContent(
             }
         } else {
             items(otherChallenges, key = { it.id }) { ch ->
-                val isCreator = ch.creatorId == myUid
-                val oppName = if (isCreator) ch.opponentName else ch.creatorName
-                val myScore = if (isCreator) ch.creatorCorrect else ch.opponentCorrect
-                val oppScore = if (isCreator) ch.opponentCorrect else ch.creatorCorrect
+                val participants = ch.realParticipantUids()
+                val winReward = MascotCatalog.duelWinReward(participants.size)
                 val statusLabel = when (ch.status) {
                     "pending" -> "Esperant resposta"
                     "active" -> "En curs"
                     "finished" -> "Finalitzat"
                     else -> "Rebutjat"
                 }
+                val titleText = if (participants.size > 2) {
+                    "Duel (${participants.size} jugadors)"
+                } else {
+                    val opp = if (ch.creatorId == myUid) ch.opponentName else ch.creatorName
+                    if (opp.isBlank() || opp == "Per definir (enllaç)") "Duel obert per enllaç" else "vs $opp"
+                }
+                val scoreboardText = if (ch.participantStates.isNotEmpty()) {
+                    participants.joinToString(" · ") { pUid ->
+                        val st = ch.participantStates[pUid].orEmpty()
+                        val name = (st["name"] as? String).orEmpty().ifBlank {
+                            if (pUid == myUid) "Tu" else publicProfiles.firstOrNull { it.userId == pUid }?.displayName ?: "Jugador"
+                        }
+                        val corr = (st["correct"] as? Number)?.toInt() ?: 0
+                        "$name $corr/${ch.questions.size}"
+                    }
+                } else {
+                    val oppName = if (ch.creatorId == myUid) ch.opponentName else ch.creatorName
+                    val myScore = if (ch.creatorId == myUid) ch.creatorCorrect else ch.opponentCorrect
+                    val oppScore = if (ch.creatorId == myUid) ch.opponentCorrect else ch.creatorCorrect
+                    "Tu $myScore — $oppScore $oppName (${ch.questions.size} preguntes)"
+                }
                 PiuCard(onClick = { if (ch.status != "declined") onOpenLiveChallenge(ch) }) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("vs $oppName", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(titleText, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         PiuStatusChip(label = statusLabel)
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text(ch.topicTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${ch.topicTitle} · Premi guanyador: +$winReward pts", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Marcador: Tu $myScore — $oppScore $oppName (${ch.questions.size} preguntes)",
+                        scoreboardText,
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Spacer(Modifier.height(8.dp))
@@ -1287,6 +1318,102 @@ private fun RealChallengesTabContent(
             }
         }
 
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun GlobalRankingTabContent(
+    myUid: String,
+    publicProfiles: List<PublicProfile>
+) {
+    val extras = LocalPiuExtras.current
+    val ranked = remember(publicProfiles) {
+        publicProfiles.sortedWith(
+            compareByDescending<PublicProfile> { it.points }
+                .thenByDescending { it.streakDays }
+                .thenBy { it.displayName }
+        )
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            PiuCard(containerColor = extras.yellowSoft.copy(alpha = 0.85f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Rounded.Leaderboard, contentDescription = null, tint = extras.onYellowSoft)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Rànquing general PiuApunts", style = MaterialTheme.typography.titleMedium, color = extras.onYellowSoft)
+                        Text(
+                            "Actualitzat en directe entre app i web. Guanya punts amb tests, reptes oberts, apunts pujats, sessions de ratxa i duels.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = extras.onYellowSoft.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+            }
+        }
+        if (ranked.isEmpty()) {
+            item {
+                PiuCard {
+                    Text(
+                        "Encara no hi ha comptes al rànquing del núvol.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        } else {
+            items(ranked.size, key = { ranked[it].userId }) { idx ->
+                val profile = ranked[idx]
+                val isMe = profile.userId == myUid
+                PiuCard(
+                    containerColor = if (isMe) extras.turquoiseSoft.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            "#${idx + 1}",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (idx < 3) PiuCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(34.dp)
+                        )
+                        PeerMascotAvatar(uid = profile.userId, profile = profile, size = 44.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (isMe) "${profile.displayName} (Tu)" else profile.displayName,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${profile.level} · ${profile.school}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "${profile.points} pts",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = extras.iconAccent
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Icon(Icons.Rounded.LocalFireDepartment, contentDescription = null, tint = PiuCoral, modifier = Modifier.size(14.dp))
+                                Text("${profile.streakDays} d", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
@@ -1580,44 +1707,76 @@ fun LiveCloudDuelScreen(
             }
         }
 
-        // Live Dual Progress Bar Header
+        // Live Multi-Participant Progress Header
         Surface(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f), modifier = Modifier.fillMaxWidth()) {
+            val participants = challenge.realParticipantUids()
+            val totalQ = questions.size.coerceAtLeast(1)
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val totalQ = questions.size.coerceAtLeast(1)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tu ($score)", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.width(86.dp))
                     PiuProgressBar(progress = currentIdx.coerceAtMost(totalQ).toFloat() / totalQ, color = extras.actionTeal, modifier = Modifier.weight(1f), height = 8.dp)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("$oppName ($oppCorrect)", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    PiuProgressBar(progress = oppCompleted.coerceAtMost(totalQ).toFloat() / totalQ, color = PiuCoral, modifier = Modifier.weight(1f), height = 8.dp)
+                if (challenge.participantStates.isNotEmpty() && participants.any { it != myUid }) {
+                    participants.filter { it != myUid }.forEach { pUid ->
+                        val st = challenge.participantStates[pUid].orEmpty()
+                        val pName = (st["name"] as? String).orEmpty().ifBlank { "Rival" }
+                        val pComp = (st["completed"] as? Number)?.toInt() ?: 0
+                        val pCorr = (st["correct"] as? Number)?.toInt() ?: 0
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("$pName ($pCorr)", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            PiuProgressBar(progress = pComp.coerceAtMost(totalQ).toFloat() / totalQ, color = PiuCoral, modifier = Modifier.weight(1f), height = 8.dp)
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("$oppName ($oppCorrect)", style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(86.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        PiuProgressBar(progress = oppCompleted.coerceAtMost(totalQ).toFloat() / totalQ, color = PiuCoral, modifier = Modifier.weight(1f), height = 8.dp)
+                    }
                 }
             }
         }
 
         if (myFinished) {
-            val bothDone = oppFinished || challenge.status == "finished"
+            val allDone = challenge.allParticipantsFinished() || challenge.status == "finished"
+            val winReward = MascotCatalog.duelWinReward(challenge.realParticipantUids().size)
             val resultTitle = when {
-                !bothDone -> "Esperant que $oppName acabi..."
-                score > oppCorrect -> "Has guanyat el duel!"
-                score < oppCorrect -> "$oppName ha guanyat aquesta vegada!"
-                elapsedSec < oppTimeSec -> "Empat a encerts, guanyes per temps!"
-                elapsedSec > oppTimeSec -> "Empat a encerts, $oppName més ràpid!"
-                else -> "Empat perfecte!"
+                !allDone -> "Esperant que acabin la resta de participants..."
+                score > oppCorrect -> "Has guanyat el duel! (+$winReward pts)"
+                score < oppCorrect -> "$oppName ha guanyat (-10 pts)"
+                elapsedSec < oppTimeSec -> "Empat a encerts, guanyes per temps! (+$winReward pts)"
+                elapsedSec > oppTimeSec -> "Empat a encerts, $oppName més ràpid! (-10 pts)"
+                else -> "Empat!"
             }
             Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
-                PiuCard(containerColor = if (bothDone && score >= oppCorrect) extras.yellowSoft else MaterialTheme.colorScheme.surface) {
+                PiuCard(containerColor = if (allDone && score >= oppCorrect) extras.yellowSoft else MaterialTheme.colorScheme.surface) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        PiuMascot(mood = if (bothDone && score >= oppCorrect) MascotMood.CELEBRATING else MascotMood.NEUTRAL, size = 90.dp)
+                        PiuMascot(mood = if (allDone && score >= oppCorrect) MascotMood.CELEBRATING else MascotMood.NEUTRAL, size = 90.dp)
                         Spacer(Modifier.height(10.dp))
                         Text(resultTitle, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(8.dp))
                         Text("Tu: $score/${questions.size} en ${elapsedSec}s", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                        Text(
-                            if (bothDone) "$oppName: $oppCorrect/${questions.size} en ${oppTimeSec}s" else "$oppName porta $oppCompleted/${questions.size} respostes en directe.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val others = challenge.realParticipantUids().filter { it != myUid }
+                        if (challenge.participantStates.isNotEmpty() && others.isNotEmpty()) {
+                            others.forEach { pUid ->
+                                val st = challenge.participantStates[pUid].orEmpty()
+                                val pName = (st["name"] as? String).orEmpty().ifBlank { "Rival" }
+                                val pComp = (st["completed"] as? Number)?.toInt() ?: 0
+                                val pCorr = (st["correct"] as? Number)?.toInt() ?: 0
+                                val pTime = (st["timeSec"] as? Number)?.toInt() ?: 0
+                                val pDone = (st["finished"] as? Boolean) == true
+                                Text(
+                                    if (pDone) "$pName: $pCorr/${questions.size} en ${pTime}s" else "$pName: $pComp/${questions.size} respostes",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Text(
+                                if (allDone) "$oppName: $oppCorrect/${questions.size} en ${oppTimeSec}s" else "$oppName porta $oppCompleted/${questions.size} respostes en directe.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Spacer(Modifier.height(14.dp))
                         Button(onClick = onExit, colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal)) {
                             Text("Tornar als reptes")
@@ -1687,7 +1846,7 @@ private fun PeerMascotAvatar(
     profile: PublicProfile?,
     size: androidx.compose.ui.unit.Dp = 44.dp
 ) {
-    val resolvedId = profile?.mascotId?.takeIf { it.isNotBlank() } ?: MascotCatalog.fallbackMascotForUid(uid)
+    val resolvedId = MascotCatalog.normalizeId(profile?.mascotId)
     val resolvedBlend = MascotCatalog.hexToArgb(profile?.mascotBlendHex)
     MascotAvatar(
         mascotId = resolvedId,

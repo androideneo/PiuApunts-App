@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -53,12 +53,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CalendarEventEntity
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.TaskEntity
 import com.example.data.model.EducationCatalog
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuEmptyState
 import com.example.ui.components.PiuStatusChip
-import com.example.ui.components.priorityColor
+import com.example.ui.theme.AutoAwesome
+import com.example.ui.theme.LocalFireDepartment
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuCoral
 import com.example.ui.theme.PiuInfo
@@ -70,9 +72,20 @@ import java.util.Locale
 
 private const val DAY_MS = 24L * 60L * 60L * 1000L
 
+private data class TaskCalendarSubj(
+    val id: String,
+    val name: String,
+    val shortName: String
+)
+
+private fun mergeSubjectsForTaskCalendar(customSubjects: List<CustomSubjectEntity>): List<TaskCalendarSubj> =
+    EducationCatalog.subjects.map { TaskCalendarSubj(it.id, it.name, it.shortName) } +
+        customSubjects.map { TaskCalendarSubj(it.subjectId, it.name, it.shortName) }
+
 @Composable
 fun TasksScreen(
     tasks: List<TaskEntity>,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
     onAddTask: (String, String, String, Long, String) -> Unit,
     onUpdateTask: (TaskEntity) -> Unit,
     onToggleCompleted: (TaskEntity) -> Unit,
@@ -83,6 +96,7 @@ fun TasksScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<TaskEntity?>(null) }
 
+    val allSubj = remember(customSubjects) { mergeSubjectsForTaskCalendar(customSubjects) }
     val statusOptions = listOf("Totes", "Pendents", "En curs", "Completades")
     val filtered = remember(tasks, statusFilter, subjectFilter) {
         tasks.filter { t ->
@@ -101,6 +115,7 @@ fun TasksScreen(
     if (showCreateDialog) {
         TaskEditorDialog(
             initial = null,
+            subjectOptions = allSubj,
             onDismiss = { showCreateDialog = false },
             onSave = { subj, title, desc, daysOffset, prio, _ ->
                 onAddTask(subj, title, desc, System.currentTimeMillis() + daysOffset * DAY_MS, prio)
@@ -112,6 +127,7 @@ fun TasksScreen(
     editingTask?.let { task ->
         TaskEditorDialog(
             initial = task,
+            subjectOptions = allSubj,
             onDismiss = { editingTask = null },
             onSave = { subj, title, desc, daysOffset, prio, status ->
                 onUpdateTask(
@@ -166,7 +182,7 @@ fun TasksScreen(
                     item {
                         FilterChip(selected = subjectFilter == "all", onClick = { subjectFilter = "all" }, label = { Text("Totes mat.") })
                     }
-                    items(EducationCatalog.subjects) { subj ->
+                    items(allSubj) { subj ->
                         FilterChip(selected = subjectFilter == subj.id, onClick = { subjectFilter = subj.id }, label = { Text(subj.shortName) })
                     }
                 }
@@ -181,7 +197,7 @@ fun TasksScreen(
                 }
             } else {
                 items(filtered, key = { it.id }) { task ->
-                    val subj = EducationCatalog.subjectById(task.subjectId)
+                    val subj = allSubj.firstOrNull { it.id == task.subjectId }
                     val isDone = task.status == "Completada"
                     PiuCard(onClick = { editingTask = task }) {
                         Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
@@ -224,6 +240,7 @@ fun TasksScreen(
 @Composable
 private fun TaskEditorDialog(
     initial: TaskEntity?,
+    subjectOptions: List<TaskCalendarSubj>,
     onDismiss: () -> Unit,
     onSave: (String, String, String, Int, String, String) -> Unit
 ) {
@@ -253,9 +270,9 @@ private fun TaskEditorDialog(
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Descripció") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
                 PiuDropdown(
                     label = "Assignatura",
-                    selected = EducationCatalog.subjectById(subjectId)?.name ?: "Matemàtiques",
-                    options = EducationCatalog.subjects.map { it.name },
-                    onSelected = { name -> subjectId = EducationCatalog.subjects.find { it.name == name }?.id ?: "math" }
+                    selected = subjectOptions.firstOrNull { it.id == subjectId }?.name ?: "Matemàtiques",
+                    options = subjectOptions.map { it.name },
+                    onSelected = { name -> subjectId = subjectOptions.find { it.name == name }?.id ?: "math" }
                 )
                 PiuDropdown(
                     label = "Prioritat",
@@ -294,6 +311,10 @@ private fun TaskEditorDialog(
 fun CalendarScreen(
     events: List<CalendarEventEntity>,
     tasks: List<TaskEntity>,
+    completedStudyDates: Set<String> = emptySet(),
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
+    isPlanningWithAi: Boolean = false,
+    onAiPlanCalendar: (String) -> Unit = {},
     onBack: () -> Unit,
     onAddEvent: (String, String, String, String, Long, String) -> Unit,
     onUpdateEvent: (CalendarEventEntity) -> Unit,
@@ -301,10 +322,13 @@ fun CalendarScreen(
     onToggleTask: (TaskEntity) -> Unit
 ) {
     BackHandler(onBack = onBack)
+    val extras = LocalPiuExtras.current
     var viewMode by rememberSaveable { mutableStateOf("Setmana") }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<CalendarEventEntity?>(null) }
+    var aiPrompt by rememberSaveable { mutableStateOf("") }
 
+    val allSubj = remember(customSubjects) { mergeSubjectsForTaskCalendar(customSubjects) }
     val now = remember { System.currentTimeMillis() }
     val filteredEvents = remember(events, viewMode, now) {
         when (viewMode) {
@@ -322,10 +346,12 @@ fun CalendarScreen(
     }
     val dateFmt = SimpleDateFormat("EEE d MMM", Locale.forLanguageTag("ca-ES"))
     val monthFmt = SimpleDateFormat("MMMM yyyy", Locale.forLanguageTag("ca-ES"))
+    val keyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
 
     if (showAddDialog) {
         EventEditorDialog(
             initial = null,
+            subjectOptions = allSubj,
             onDismiss = { showAddDialog = false },
             onSave = { subj, title, desc, type, daysOffset, time ->
                 onAddEvent(subj, title, desc, type, now + daysOffset * DAY_MS, time)
@@ -337,6 +363,7 @@ fun CalendarScreen(
     editingEvent?.let { ev ->
         EventEditorDialog(
             initial = ev,
+            subjectOptions = allSubj,
             onDismiss = { editingEvent = null },
             onSave = { subj, title, desc, type, daysOffset, time ->
                 onUpdateEvent(
@@ -359,7 +386,7 @@ fun CalendarScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
-                containerColor = LocalPiuExtras.current.yellowAccent,
+                containerColor = extras.yellowAccent,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "Afegir esdeveniment")
@@ -385,6 +412,50 @@ fun CalendarScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // AI Calendar Sidekick
+                item {
+                    PiuCard(containerColor = extras.turquoiseSoft.copy(alpha = 0.65f), borderColor = PiuTurquoise.copy(alpha = 0.4f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = extras.actionTeal)
+                            Text("Assistent IA del calendari", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Escriu el que tens pendent i la IA crea els exàmens, entregues i blocs d'estudi automàticament:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = aiPrompt,
+                            onValueChange = { aiPrompt = it },
+                            placeholder = { Text("Ex: Examen de mates dijous a les 10 i repàs dimecres tarda") },
+                            maxLines = 3,
+                            modifier = Modifier.fillMaxWidth().testTag("ai_calendar_prompt_input")
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                onAiPlanCalendar(aiPrompt)
+                                aiPrompt = ""
+                            },
+                            enabled = aiPrompt.isNotBlank() && !isPlanningWithAi,
+                            colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                            modifier = Modifier.fillMaxWidth().testTag("ai_calendar_plan_button")
+                        ) {
+                            if (isPlanningWithAi) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = extras.onActionTeal)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Organitzant calendari...")
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Organitzar amb IA")
+                            }
+                        }
+                    }
+                }
+
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Dia", "Setmana", "Mes").forEach { mode ->
@@ -393,7 +464,7 @@ fun CalendarScreen(
                     }
                 }
 
-                // Compact 7-day strip
+                // Compact 7-day strip with Streak Fire badges
                 item {
                     val cal = Calendar.getInstance()
                     Row(
@@ -404,6 +475,7 @@ fun CalendarScreen(
                             val c = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
                             val dayNum = c.get(Calendar.DAY_OF_MONTH)
                             val dayShort = SimpleDateFormat("EE", Locale.forLanguageTag("ca-ES")).format(c.time).take(2)
+                            val hasFire = keyFmt.format(c.time) in completedStudyDates
                             val hasEvent = events.any {
                                 val ec = Calendar.getInstance().apply { timeInMillis = it.dateMillis }
                                 ec.get(Calendar.YEAR) == c.get(Calendar.YEAR) &&
@@ -418,7 +490,7 @@ fun CalendarScreen(
                             }
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (offset == 0) LocalPiuExtras.current.yellowSoft else MaterialTheme.colorScheme.surface,
+                                color = if (offset == 0) extras.yellowSoft else MaterialTheme.colorScheme.surface,
                                 modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
                             ) {
                                 Column(
@@ -428,7 +500,15 @@ fun CalendarScreen(
                                     Text(dayShort, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("$dayNum", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                     Spacer(Modifier.height(4.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (hasFire) {
+                                            Icon(
+                                                Icons.Rounded.LocalFireDepartment,
+                                                contentDescription = "Ratxa d'estudi completada",
+                                                tint = Color(0xFFFF6D00),
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
                                         if (hasEvent) {
                                             Box(
                                                 modifier = Modifier
@@ -445,7 +525,7 @@ fun CalendarScreen(
                                                     .background(PiuInfo)
                                             )
                                         }
-                                        if (!hasEvent && !hasTask) {
+                                        if (!hasFire && !hasEvent && !hasTask) {
                                             Box(modifier = Modifier.size(6.dp))
                                         }
                                     }
@@ -463,7 +543,7 @@ fun CalendarScreen(
                         )
                     }
                     items(filteredTasks, key = { "task_${it.id}" }) { task ->
-                        val subj = EducationCatalog.subjectById(task.subjectId)
+                        val subj = allSubj.firstOrNull { it.id == task.subjectId }
                         PiuCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = task.status == "Completada", onCheckedChange = { onToggleTask(task) })
@@ -485,17 +565,17 @@ fun CalendarScreen(
                     item {
                         PiuEmptyState(
                             title = "Cap esdeveniment en aquesta vista",
-                            subtitle = "Afegeix exàmens, entregues o sessions d'estudi amb el botó +."
+                            subtitle = "Afegeix exàmens, entregues o sessions d'estudi amb el botó + o amb la IA."
                         )
                     }
                 } else {
                     items(filteredEvents, key = { it.id }) { ev ->
-                        val subj = EducationCatalog.subjectById(ev.subjectId)
+                        val subj = allSubj.firstOrNull { it.id == ev.subjectId }
                         val barColor = when (ev.type) {
                             "Examen" -> PiuCoral
                             "Entrega" -> PiuInfo
                             "Completada" -> PiuTurquoise
-                            else -> LocalPiuExtras.current.yellowAccent
+                            else -> extras.yellowAccent
                         }
                         PiuCard(onClick = { editingEvent = ev }) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -536,6 +616,7 @@ fun CalendarScreen(
 @Composable
 private fun EventEditorDialog(
     initial: CalendarEventEntity?,
+    subjectOptions: List<TaskCalendarSubj>,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String, Int, String) -> Unit
 ) {
@@ -570,9 +651,9 @@ private fun EventEditorDialog(
                 )
                 PiuDropdown(
                     label = "Assignatura",
-                    selected = EducationCatalog.subjectById(subjectId)?.name ?: "Matemàtiques",
-                    options = EducationCatalog.subjects.map { it.name },
-                    onSelected = { name -> subjectId = EducationCatalog.subjects.find { it.name == name }?.id ?: "math" }
+                    selected = subjectOptions.firstOrNull { it.id == subjectId }?.name ?: "Matemàtiques",
+                    options = subjectOptions.map { it.name },
+                    onSelected = { name -> subjectId = subjectOptions.find { it.name == name }?.id ?: "math" }
                 )
                 OutlinedTextField(value = timeLabel, onValueChange = { timeLabel = it }, label = { Text("Hora (p. ex. 09:00)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 PiuDropdown(

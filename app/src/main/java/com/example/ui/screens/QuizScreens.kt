@@ -39,7 +39,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.ui.ActiveQuizSession
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
@@ -53,6 +55,7 @@ import com.example.ui.theme.PiuTurquoise
 @Composable
 fun QuizScreen(
     session: ActiveQuizSession,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
     onSelectOption: (Int) -> Unit,
     onCheckAnswer: () -> Unit,
     onNextQuestion: () -> Unit,
@@ -62,12 +65,14 @@ fun QuizScreen(
 ) {
     BackHandler(onBack = onExit)
     val subject = EducationCatalog.subjectById(session.subjectId)
+    val customSubj = customSubjects.firstOrNull { it.subjectId == session.subjectId }
+    val resolvedName = subject?.name ?: customSubj?.name ?: "Assignatura"
     val extras = LocalPiuExtras.current
 
     if (session.isFinished) {
         QuizResultsScreen(
             session = session,
-            subjectName = subject?.name ?: "Assignatura",
+            subjectName = resolvedName,
             onRetry = onRetry,
             onViewNotes = { onOpenSubjectNotes(session.subjectId) },
             onGoHome = onExit
@@ -92,7 +97,7 @@ fun QuizScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Posa't a prova", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "${subject?.name ?: ""} · Pregunta ${session.currentIndex + 1} de ${session.questions.size}",
+                            "$resolvedName · Pregunta ${session.currentIndex + 1} de ${session.questions.size}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -252,18 +257,28 @@ private fun QuizResultsScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         item {
-            PiuMascot(mood = if (score >= total * 0.6) MascotMood.CELEBRATING else MascotMood.ENCOURAGING, size = 112.dp)
+            val delta = MascotCatalog.quizPointsDelta(score, total)
+            val deltaLabel = if (delta >= 0) "+$delta punts guanyats" else "$delta punts"
+            PiuMascot(mood = if (score * 2 >= total) MascotMood.CELEBRATING else MascotMood.ENCOURAGING, size = 112.dp)
             Spacer(Modifier.height(10.dp))
             Text("$score de $total respostes correctes", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (score == total) "Excel·lent constància en $subjectName!" else "Molt bé! Continua practicant per millorar encara més.",
+                when {
+                    score == total -> "Ple absolut en $subjectName! (+40 punts)"
+                    score * 2 >= total -> "Aprovat en $subjectName! (+20 punts). Si ho fas tot bé guanyaràs +40."
+                    else -> "Has suspès aquest intent ($delta punts). Repassa els conceptes clau abans de reintentar."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
-            PiuStatusChip(label = "+${15 + score * 5} punts guanyats")
+            PiuStatusChip(
+                label = deltaLabel,
+                containerColor = if (delta < 0) MaterialTheme.colorScheme.errorContainer else extras.turquoiseSoft,
+                contentColor = if (delta < 0) MaterialTheme.colorScheme.onErrorContainer else extras.onTurquoiseSoft
+            )
         }
 
         if (mastered.isNotEmpty()) {

@@ -4,9 +4,11 @@ import com.example.data.db.AchievementEntity
 import com.example.data.db.AiMessageEntity
 import com.example.data.db.CalendarEventEntity
 import com.example.data.db.ChallengeEntity
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.NoteDocumentEntity
 import com.example.data.db.PiuApuntsDao
 import com.example.data.db.QuizResultEntity
+import com.example.data.db.StudyArtifactEntity
 import com.example.data.db.TaskEntity
 import com.example.data.db.TeacherMessageEntity
 import com.example.data.db.UserProfileEntity
@@ -17,18 +19,19 @@ class PiuApuntsRepository(
     private val dao: PiuApuntsDao,
     val settingsStore: SettingsDataStore
 ) {
-    suspend fun ensureReinaldoPreseeded() {
-        val existing = dao.getUser(AllowedAccounts.REINALDO_EMAIL)
+    suspend fun ensureSchoolAccountSeeded(email: String) {
+        val normalized = email.trim().lowercase()
+        val existing = dao.getUser(normalized)
         if (existing == null) {
-            dao.upsertUser(SeedData.reinaldoProfile())
-            dao.insertNotes(SeedData.initialNotesForReinaldo())
-            dao.insertTasks(SeedData.initialTasksForReinaldo())
-            dao.insertEvents(SeedData.initialEventsForReinaldo())
-            dao.insertQuizResults(SeedData.initialQuizResultsForReinaldo())
-            dao.insertAiMessages(SeedData.initialAiMessagesForReinaldo())
-            dao.insertTeacherMessages(SeedData.initialTeacherMessages(AllowedAccounts.REINALDO_EMAIL))
-            dao.insertChallenges(SeedData.initialChallenges(AllowedAccounts.REINALDO_EMAIL, isReinaldo = true))
-            dao.insertAchievements(SeedData.initialAchievements(AllowedAccounts.REINALDO_EMAIL, isReinaldo = true))
+            dao.upsertUser(SeedData.schoolPresetProfile(normalized))
+            if (normalized == AllowedAccounts.REINALDO_EMAIL) {
+                dao.insertNotes(SeedData.initialNotesForReinaldo())
+                dao.insertTasks(SeedData.initialTasksForReinaldo())
+                dao.insertEvents(SeedData.initialEventsForReinaldo())
+            }
+            dao.insertTeacherMessages(SeedData.initialTeacherMessages(normalized))
+            dao.insertChallenges(SeedData.initialChallenges(normalized))
+            dao.insertAchievements(SeedData.initialAchievements(normalized))
         }
     }
 
@@ -41,8 +44,8 @@ class PiuApuntsRepository(
         val normalized = email.trim().lowercase()
         if (dao.countChallenges(normalized) == 0) {
             dao.insertTeacherMessages(SeedData.initialTeacherMessages(normalized))
-            dao.insertChallenges(SeedData.initialChallenges(normalized, isReinaldo = false))
-            dao.insertAchievements(SeedData.initialAchievements(normalized, isReinaldo = false))
+            dao.insertChallenges(SeedData.initialChallenges(normalized))
+            dao.insertAchievements(SeedData.initialAchievements(normalized))
         }
     }
 
@@ -78,4 +81,18 @@ class PiuApuntsRepository(
 
     fun observeAchievements(email: String): Flow<List<AchievementEntity>> = dao.observeAchievements(email)
     suspend fun updateAchievement(achievement: AchievementEntity) = dao.updateAchievement(achievement)
+
+    // Study Artifacts
+    fun observeStudyArtifacts(email: String): Flow<List<StudyArtifactEntity>> = dao.observeStudyArtifacts(email)
+    suspend fun getStudyArtifactByCloudId(email: String, cloudId: String): StudyArtifactEntity? =
+        dao.getStudyArtifactByCloudId(email, cloudId)
+    suspend fun upsertStudyArtifact(artifact: StudyArtifactEntity): Long = dao.upsertStudyArtifact(artifact)
+    suspend fun deleteStudyArtifact(id: Long) = dao.deleteStudyArtifact(id)
+
+    // Custom Subjects
+    fun observeCustomSubjects(email: String): Flow<List<CustomSubjectEntity>> = dao.observeCustomSubjects(email)
+    suspend fun getCustomSubject(email: String, subjectId: String): CustomSubjectEntity? =
+        dao.getCustomSubject(email, subjectId)
+    suspend fun upsertCustomSubject(subject: CustomSubjectEntity) = dao.upsertCustomSubject(subject)
+    suspend fun deleteCustomSubject(email: String, subjectId: String) = dao.deleteCustomSubject(email, subjectId)
 }

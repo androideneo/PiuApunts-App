@@ -60,8 +60,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.NoteDocumentEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.ui.components.AiFormattedText
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuEmptyState
@@ -71,10 +73,18 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private data class NoteSubjectOption(
+    val id: String,
+    val name: String,
+    val shortName: String,
+    val color: androidx.compose.ui.graphics.Color
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotesScreen(
     notes: List<NoteDocumentEntity>,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
     onBack: () -> Unit,
     onImportUri: (Uri, String, String) -> Unit,
     onAddTextNote: (String, String, String, String) -> Unit,
@@ -85,6 +95,14 @@ fun NotesScreen(
     onGenerateQuizFromNote: (NoteDocumentEntity) -> Unit
 ) {
     BackHandler(onBack = onBack)
+
+    val subjectOptions = remember(customSubjects) {
+        EducationCatalog.subjects.map {
+            NoteSubjectOption(it.id, it.name, it.shortName, it.color)
+        } + customSubjects.map {
+            NoteSubjectOption(it.subjectId, it.name, it.shortName, androidx.compose.ui.graphics.Color(MascotCatalog.hexToArgb(it.colorHex).toInt()))
+        }
+    }
 
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilterSubject by rememberSaveable { mutableStateOf("all") }
@@ -117,6 +135,7 @@ fun NotesScreen(
     if (showAddTextDialog) {
         AddTextNoteDialog(
             initialSubjectId = uploadSubjectId,
+            subjectOptions = subjectOptions,
             onDismiss = { showAddTextDialog = false },
             onSave = { subj, topic, title, body ->
                 onAddTextNote(subj, topic, title, body)
@@ -205,14 +224,21 @@ fun NotesScreen(
             // Upload Card
             item {
                 PiuCard(containerColor = LocalPiuExtras.current.skySoft.copy(alpha = 0.7f)) {
-                    Text("Pujar nous apunts", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Pujar nous apunts", style = MaterialTheme.typography.titleSmall)
+                        PiuStatusChip(label = "+10 pts / arxiu")
+                    }
                     Spacer(Modifier.height(8.dp))
                     PiuDropdown(
                         label = "Assignatura destí",
-                        selected = EducationCatalog.subjectById(uploadSubjectId)?.name ?: "Matemàtiques",
-                        options = EducationCatalog.subjects.map { it.name },
+                        selected = subjectOptions.firstOrNull { it.id == uploadSubjectId }?.name ?: "Matemàtiques",
+                        options = subjectOptions.map { it.name },
                         onSelected = { name ->
-                            uploadSubjectId = EducationCatalog.subjects.find { it.name == name }?.id ?: "math"
+                            uploadSubjectId = subjectOptions.find { it.name == name }?.id ?: "math"
                         }
                     )
                     Spacer(Modifier.height(8.dp))
@@ -267,7 +293,7 @@ fun NotesScreen(
                             label = { Text("Totes") }
                         )
                     }
-                    items(EducationCatalog.subjects) { subj ->
+                    items(subjectOptions) { subj ->
                         FilterChip(
                             selected = selectedFilterSubject == subj.id,
                             onClick = { selectedFilterSubject = subj.id },
@@ -286,7 +312,7 @@ fun NotesScreen(
                 }
             } else {
                 items(filteredNotes, key = { it.id }) { note ->
-                    val subj = EducationCatalog.subjectById(note.subjectId)
+                    val subj = subjectOptions.firstOrNull { it.id == note.subjectId }
                     PiuCard(onClick = { selectedNoteForView = note }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -353,6 +379,7 @@ fun NotesScreen(
 @Composable
 private fun AddTextNoteDialog(
     initialSubjectId: String,
+    subjectOptions: List<NoteSubjectOption>,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String) -> Unit
 ) {
@@ -371,9 +398,9 @@ private fun AddTextNoteDialog(
             ) {
                 PiuDropdown(
                     label = "Assignatura",
-                    selected = EducationCatalog.subjectById(subjectId)?.name ?: "Matemàtiques",
-                    options = EducationCatalog.subjects.map { it.name },
-                    onSelected = { name -> subjectId = EducationCatalog.subjects.find { it.name == name }?.id ?: "math" }
+                    selected = subjectOptions.firstOrNull { it.id == subjectId }?.name ?: "Matemàtiques",
+                    options = subjectOptions.map { it.name },
+                    onSelected = { name -> subjectId = subjectOptions.firstOrNull { it.name == name }?.id ?: "math" }
                 )
                 OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Tema") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Títol") }, singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -92,14 +92,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.AiMessageEntity
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.NoteDocumentEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.ui.AiUiState
 import com.example.ui.components.AiFormattedText
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
 import com.example.ui.components.PiuStatusChip
+import com.example.ui.components.ThreeDotsThinkingIndicator
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuCoral
@@ -119,6 +122,7 @@ fun AiStudioScreen(
     aiState: AiUiState,
     isGeneratingQuiz: Boolean,
     isCloudSynced: Boolean = false,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
     onSelectSubject: (String) -> Unit,
     onTopicChange: (String) -> Unit,
     onToggleNote: (Long) -> Unit,
@@ -146,8 +150,19 @@ fun AiStudioScreen(
     var selectedStyle by rememberSaveable { mutableStateOf("Complet") }
     var historySubjectFilter by remember { mutableStateOf<String?>(null) }
 
+    val subjectPairs = remember(customSubjects) {
+        EducationCatalog.subjects.map { it.id to it.name } + customSubjects.map { it.subjectId to it.name }
+    }
     val activeSubject = remember(selectedSubjectId) {
-        EducationCatalog.subjectById(selectedSubjectId) ?: EducationCatalog.subjects.first()
+        EducationCatalog.subjectById(selectedSubjectId)
+    }
+    val activeCustomSubject = remember(selectedSubjectId, customSubjects) {
+        customSubjects.firstOrNull { it.subjectId == selectedSubjectId }
+    }
+    val activeSubjectName = activeSubject?.name ?: activeCustomSubject?.name ?: EducationCatalog.subjects.first().name
+    val activeTopicSuggestions = remember(activeSubject, activeCustomSubject) {
+        val base = activeSubject?.topics?.map { it.title } ?: activeCustomSubject?.topicsList.orEmpty()
+        (base + "General").distinct()
     }
     val selectedNotes = remember(notes, selectedNoteIds) {
         notes.filter { it.id in selectedNoteIds }
@@ -175,9 +190,11 @@ fun AiStudioScreen(
         if (historySubjectFilter == null) pastConversations
         else pastConversations.filter { it.subjectId == historySubjectFilter }
     }
-    val groupedConversations = remember(filteredConversations) {
+    val groupedConversations = remember(filteredConversations, customSubjects) {
         filteredConversations.groupBy { conv ->
-            val subjName = EducationCatalog.subjectById(conv.subjectId)?.shortName ?: conv.subjectId
+            val subjName = EducationCatalog.subjectById(conv.subjectId)?.shortName
+                ?: customSubjects.firstOrNull { it.subjectId == conv.subjectId }?.shortName
+                ?: conv.subjectId
             "$subjName · ${conv.topicName}"
         }
     }
@@ -412,10 +429,10 @@ fun AiStudioScreen(
                     Spacer(Modifier.height(8.dp))
                     PiuDropdown(
                         label = strings.subjectsLabel,
-                        selected = activeSubject.name,
-                        options = EducationCatalog.subjects.map { it.name },
+                        selected = activeSubjectName,
+                        options = subjectPairs.map { it.second },
                         onSelected = { name ->
-                            onSelectSubject(EducationCatalog.subjects.find { it.name == name }?.id ?: "math")
+                            onSelectSubject(subjectPairs.find { it.second == name }?.first ?: "math")
                         }
                     )
                     Spacer(Modifier.height(8.dp))
@@ -431,7 +448,7 @@ fun AiStudioScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(activeSubject.topics.map { it.title } + listOf("General")) { topicTitle ->
+                        items(activeTopicSuggestions) { topicTitle ->
                             FilterChip(
                                 selected = selectedTopic.equals(topicTitle, ignoreCase = true),
                                 onClick = { onTopicChange(topicTitle) },
@@ -772,12 +789,16 @@ fun AiStudioScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    PiuMascot(mood = MascotMood.THINKING, size = 38.dp)
+                                    if (extras.selectedMascotId.isBlank()) {
+                                        ThreeDotsThinkingIndicator(dotSize = 7.dp, animated = !extras.reducedAnimations)
+                                    } else {
+                                        PiuMascot(mood = MascotMood.THINKING, size = 38.dp)
+                                    }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        PiuStatusChip(label = "Escrivint paraula a paraula...", containerColor = extras.turquoiseSoft)
+                                        PiuStatusChip(label = "Escrivint...", containerColor = extras.turquoiseSoft)
                                         if (aiState.usedDeepThinking) {
                                             PiuStatusChip(label = "Pensament profund", containerColor = extras.skySoft)
                                         }
@@ -930,29 +951,31 @@ private fun AiMascotGeneratingCard(
     isQuiz: Boolean
 ) {
     val extras = LocalPiuExtras.current
-    val phrases = remember(deepThinking, isQuiz) {
+    val equippedSpec = remember(extras.selectedMascotId) { MascotCatalog.byIdOrNull(extras.selectedMascotId) }
+    val phrases = remember(deepThinking, isQuiz, equippedSpec?.id) {
         when {
+            equippedSpec == null -> listOf(
+                "Processant el tema...",
+                "Buscant la resposta més clara...",
+                "Organitzant els punts clau..."
+            )
             isQuiz -> listOf(
-                "Triant les preguntes més útils...",
-                "Repassant conceptes clau dels teus apunts...",
-                "Preparant distractors intel·ligents...",
-                "Afinant les explicacions pas a pas...",
-                "Gairebé llest per posar-te a prova!"
+                "${equippedSpec.name} està triant les preguntes...",
+                "Repassant el que sol caure a examen...",
+                "Preparant el test sense trampes rares...",
+                "Gairebé ho tenim!"
             )
             deepThinking -> listOf(
-                "Pensant profundament pas a pas...",
-                "Analitzant totes les connexions del tema...",
-                "Comprovant cada fórmula i argument...",
-                "Ordenant les idees perquè sigui cristal·lí...",
-                "Buscant el millor exemple per recordar-ho..."
+                "${equippedSpec.name} està fent càlculs a fons...",
+                "Revisant cada pas perquè no se t'escapi res...",
+                "Connectant les fórmules del tema...",
+                "Buscant un exemple clar perquè s'entengui a la primera..."
             )
             else -> listOf(
-                "Llegint els teus apunts amb atenció...",
-                "Connectant les idees clau...",
-                "Polint les explicacions i fórmules...",
-                "Preparant un esquema fàcil d'estudiar...",
-                "Afegint consells pràctics de repàs...",
-                "Escrivint la resposta per a tu..."
+                "Llegint els teus apunts...",
+                "Endreçant els conceptes clau...",
+                "Preparant-ho curt i clar...",
+                "Escrivint la resposta..."
             )
         }
     }
@@ -960,7 +983,7 @@ private fun AiMascotGeneratingCard(
     var dotCount by remember { mutableIntStateOf(1) }
     LaunchedEffect(phrases) {
         while (true) {
-            delay(2100L)
+            delay(2000L)
             phraseIdx = (phraseIdx + 1) % phrases.size
         }
     }
@@ -976,13 +999,25 @@ private fun AiMascotGeneratingCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            PiuMascot(
-                mood = if (isQuiz) MascotMood.LOADING else MascotMood.THINKING,
-                size = 64.dp
-            )
+            if (equippedSpec == null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)
+                ) {
+                    ThreeDotsThinkingIndicator(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        animated = !extras.reducedAnimations
+                    )
+                }
+            } else {
+                PiuMascot(
+                    mood = if (isQuiz) MascotMood.LOADING else MascotMood.THINKING,
+                    size = 64.dp
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = (if (isQuiz) "Creant el teu test" else "Generant resposta") + ".".repeat(dotCount),
+                    text = (if (isQuiz) "Creant el test" else if (equippedSpec != null) "${equippedSpec.name} està responent" else "Pensant") + ".".repeat(dotCount),
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = if (isQuiz) extras.onTurquoiseSoft else extras.onYellowSoft
                 )

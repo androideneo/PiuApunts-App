@@ -5,11 +5,11 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiCalendarEventDraft
 import com.example.ai.AiSourceDocument
 import com.example.ai.PiuAiService
 import com.example.data.AppSettings
 import com.example.data.DocumentTextExtractor
-import com.example.widget.WidgetSyncHelper
 import com.example.data.PasswordHasher
 import com.example.data.PiuApuntsRepository
 import com.example.data.SettingsDataStore
@@ -17,20 +17,21 @@ import com.example.data.cloud.CloudAiMessageDoc
 import com.example.data.cloud.CloudEmailAuthException
 import com.example.data.cloud.CloudSocialRepository
 import com.example.data.cloud.CloudUserAccount
+import com.example.data.cloud.RegistrationEmailService
 import com.example.data.cloud.changeCloudPassword
 import com.example.data.cloud.registerWithCloudEmail
 import com.example.data.cloud.sendCloudPasswordReset
+import com.example.data.cloud.signInOrProvisionSchoolAccount
 import com.example.data.cloud.signInWithCloudEmail
-import com.example.notifications.PiuNotificationHelper
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.example.data.db.AchievementEntity
 import com.example.data.db.AiMessageEntity
 import com.example.data.db.CalendarEventEntity
 import com.example.data.db.ChallengeEntity
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.NoteDocumentEntity
 import com.example.data.db.PiuApuntsDatabase
 import com.example.data.db.QuizResultEntity
+import com.example.data.db.StudyArtifactEntity
 import com.example.data.db.TaskEntity
 import com.example.data.db.TeacherMessageEntity
 import com.example.data.db.UserProfileEntity
@@ -39,15 +40,23 @@ import com.example.data.model.CommercialDemoCatalog
 import com.example.data.model.EducationCatalog
 import com.example.data.model.MascotCatalog
 import com.example.data.model.MascotSpec
+import com.example.data.model.OpenChallengeEvaluation
+import com.example.data.model.OpenChallengePrompt
 import com.example.data.model.QuizQuestion
 import com.example.data.model.classifyNoteSubjectAndTopic
+import com.example.notifications.PiuNotificationHelper
+import com.example.ui.i18n.AppLanguage
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.MascotFrameOption
 import com.example.ui.theme.ThemeMode
-import com.example.ui.i18n.AppLanguage
+import com.example.widget.WidgetSyncHelper
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -57,7 +66,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -84,6 +97,12 @@ data class ActiveQuizSession(
     val score: Int get() = answers.count { it }
 }
 
+data class FocusCompletionSummary(
+    val minutesCompleted: Int,
+    val pointsAwarded: Int,
+    val newStreakDays: Int
+)
+
 data class RegistrationDraft(
     val step: Int = 0,
     val firstName: String = "",
@@ -102,7 +121,13 @@ data class RegistrationDraft(
     val comarca: String = "Baix Camp",
     val municipality: String = "Reus",
     val schoolLocation: String = "",
-    val selectedSubjects: Set<String> = EducationCatalog.subjects.map { it.name }.toSet()
+    val dailyStudyMinutes: Int = 15,
+    val selectedSubjects: Set<String> = EducationCatalog.subjects.filter { !it.isOptative }.map { it.name }.toSet(),
+    val verificationCodeSent: Boolean = false,
+    val expectedVerificationCode: String = "",
+    val enteredVerificationCode: String = "",
+    val verificationInfoMessage: String = "",
+    val usingFirebaseLinkVerification: Boolean = false
 )
 
 private fun todayDateKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -113,13 +138,13 @@ private fun computeNextStreakWithShield(
     today: String,
     availableShields: Int
 ): Pair<Int, Boolean> {
-    if (previousDateKey.isBlank()) return currentStreak.coerceAtLeast(1) to false
+    if (previousDateKey.isBlank()) return 1 to false
     if (previousDateKey == today) return currentStreak.coerceAtLeast(1) to false
     return try {
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val prev = fmt.parse(previousDateKey) ?: return 1 to false
         val now = fmt.parse(today) ?: return 1 to false
-        val diffDays = ((now.time - prev.time) / (1000L * 60 * 60 * 24)).toInt()
+        val diffDays = ((now.time - prev.time) / (1000L * 60L * 24 * 60)).toInt()
         when (diffDays) {
             1 -> (currentStreak.coerceAtLeast(0) + 1) to false
             0 -> currentStreak.coerceAtLeast(1) to false
@@ -130,9 +155,6 @@ private fun computeNextStreakWithShield(
         currentStreak.coerceAtLeast(1) to false
     }
 }
-
-private fun computeNextStreak(previousDateKey: String, currentStreak: Int, today: String): Int =
-    computeNextStreakWithShield(previousDateKey, currentStreak, today, 0).first
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PiuApuntsViewModel(application: Application) : AndroidViewModel(application) {
@@ -213,6 +235,14 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         .flatMapLatest { email -> if (email == null) flowOf(emptyList()) else repo.observeAchievements(email) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val studyArtifacts: StateFlow<List<StudyArtifactEntity>> = _sessionEmail
+        .flatMapLatest { email -> if (email == null) flowOf(emptyList()) else repo.observeStudyArtifacts(email) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customSubjects: StateFlow<List<CustomSubjectEntity>> = _sessionEmail
+        .flatMapLatest { email -> if (email == null) flowOf(emptyList()) else repo.observeCustomSubjects(email) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // AI Studio State
     private val _aiState = MutableStateFlow<AiUiState>(AiUiState.Idle)
     val aiState: StateFlow<AiUiState> = _aiState.asStateFlow()
@@ -232,6 +262,10 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     private val _deepThinkingEnabled = MutableStateFlow(false)
     val deepThinkingEnabled: StateFlow<Boolean> = _deepThinkingEnabled.asStateFlow()
 
+    // Teacher typing indicator
+    private val _typingTeacherSubjectIds = MutableStateFlow<Set<String>>(emptySet())
+    val typingTeacherSubjectIds: StateFlow<Set<String>> = _typingTeacherSubjectIds.asStateFlow()
+
     // Active Quiz State
     private val _activeQuiz = MutableStateFlow<ActiveQuizSession?>(null)
     val activeQuiz: StateFlow<ActiveQuizSession?> = _activeQuiz.asStateFlow()
@@ -239,14 +273,79 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isGeneratingAiQuiz = MutableStateFlow(false)
     val isGeneratingAiQuiz: StateFlow<Boolean> = _isGeneratingAiQuiz.asStateFlow()
 
+    // Open Written / Problem Challenge ("Repte")
+    private val _activeOpenChallenge = MutableStateFlow<OpenChallengePrompt?>(null)
+    val activeOpenChallenge: StateFlow<OpenChallengePrompt?> = _activeOpenChallenge.asStateFlow()
+
+    private val _isGeneratingOpenChallenge = MutableStateFlow(false)
+    val isGeneratingOpenChallenge: StateFlow<Boolean> = _isGeneratingOpenChallenge.asStateFlow()
+
+    private val _isEvaluatingOpenChallenge = MutableStateFlow(false)
+    val isEvaluatingOpenChallenge: StateFlow<Boolean> = _isEvaluatingOpenChallenge.asStateFlow()
+
+    private val _lastOpenChallengeResult = MutableStateFlow<OpenChallengeEvaluation?>(null)
+    val lastOpenChallengeResult: StateFlow<OpenChallengeEvaluation?> = _lastOpenChallengeResult.asStateFlow()
+
+    // Study Focus Timer & Notification Lock
+    private val _isStudySessionActive = MutableStateFlow(false)
+    val isStudySessionActive: StateFlow<Boolean> = _isStudySessionActive.asStateFlow()
+
+    private val _focusTotalSeconds = MutableStateFlow(15 * 60)
+    val focusTotalSeconds: StateFlow<Int> = _focusTotalSeconds.asStateFlow()
+
+    private val _focusRemainingSeconds = MutableStateFlow(15 * 60)
+    val focusRemainingSeconds: StateFlow<Int> = _focusRemainingSeconds.asStateFlow()
+
+    private val _showFocusDndDialog = MutableStateFlow(false)
+    val showFocusDndDialog: StateFlow<Boolean> = _showFocusDndDialog.asStateFlow()
+
+    private val _focusCompletionSummary = MutableStateFlow<FocusCompletionSummary?>(null)
+    val focusCompletionSummary: StateFlow<FocusCompletionSummary?> = _focusCompletionSummary.asStateFlow()
+
+    private var focusTimerJob: Job? = null
+
+    // AI Study Artifact Generation & Calendar Sidekick
+    private val _isGeneratingArtifact = MutableStateFlow(false)
+    val isGeneratingArtifact: StateFlow<Boolean> = _isGeneratingArtifact.asStateFlow()
+
+    private val _isPlanningCalendarAi = MutableStateFlow(false)
+    val isPlanningCalendarAi: StateFlow<Boolean> = _isPlanningCalendarAi.asStateFlow()
+
+    // Cloud Sync Callbacks (wired from MainShell)
+    private var cloudProgressSyncListener: ((points: Int, streakDays: Int, completedToday: Int, weeklyCsv: String, lastActiveDateKey: String) -> Unit)? = null
+    private var cloudLanguageSyncListener: ((languageCode: String) -> Unit)? = null
+    private var cloudStudyAndMascotSyncListener: ((
+        mascotId: String,
+        unlockedMascotIdsCsv: String,
+        blendHex: String,
+        purchasedColorHexesCsv: String,
+        streakFreezers: Int,
+        dailyStudyMinutes: Int,
+        completedStudyDatesCsv: String,
+        hiddenSubjectIdsCsv: String
+    ) -> Unit)? = null
+    private var cloudAiSaveListener: ((String, String, String, String, String, String, String, String?, Boolean, Long) -> Unit)? = null
+    private var cloudAiDeleteListener: ((String) -> Unit)? = null
+    private var cloudNoteSaveListener: ((NoteDocumentEntity) -> Unit)? = null
+    private var cloudNoteDeleteListener: ((String) -> Unit)? = null
+    private var cloudArtifactSaveListener: ((StudyArtifactEntity) -> Unit)? = null
+    private var cloudArtifactDeleteListener: ((String) -> Unit)? = null
+    private var cloudSubjectSaveListener: ((CustomSubjectEntity) -> Unit)? = null
+    private var cloudSubjectDeleteListener: ((String) -> Unit)? = null
+    private var cloudTaskSaveListener: ((TaskEntity) -> Unit)? = null
+    private var cloudTaskDeleteListener: ((String) -> Unit)? = null
+    private var cloudEventSaveListener: ((CalendarEventEntity) -> Unit)? = null
+    private var cloudEventDeleteListener: ((String) -> Unit)? = null
+    private var cloudTeacherSaveListener: ((String, String, String, String, Long) -> Unit)? = null
+
     init {
         viewModelScope.launch {
-            repo.ensureReinaldoPreseeded()
+            repo.ensureSchoolAccountSeeded(AllowedAccounts.REINALDO_EMAIL)
             settingsStore.settingsFlow.collect { s ->
                 if (!_authInitialized.value) {
                     if (s.rememberMe && !s.activeUserEmail.isNullOrBlank()) {
                         val user = repo.getUser(s.activeUserEmail)
-                        if (user != null && user.passwordHash.isNotBlank()) {
+                        if (user != null) {
                             _sessionEmail.value = user.email
                         }
                     }
@@ -254,7 +353,6 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
-        // Keep Android home screen widgets synchronized with live profile, tasks, and calendar events
         viewModelScope.launch {
             combine(userProfile, tasks, events) { u, t, e -> Triple(u, t, e) }
                 .collect { (u, t, e) ->
@@ -267,51 +365,24 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun clearToast() {
-        _toastMessage.value = null
-    }
+    fun clearToast() { _toastMessage.value = null }
+    fun showToast(msg: String) { _toastMessage.value = msg }
+    fun clearAuthError() { _authError.value = null }
+    fun dismissFirstPasswordSetup() { _needsFirstPasswordSetupEmail.value = null }
+    fun dismissFocusCompletion() { _focusCompletionSummary.value = null }
 
-    fun showToast(msg: String) {
-        _toastMessage.value = msg
-    }
-
-    fun clearAuthError() {
-        _authError.value = null
-    }
-
-    fun dismissFirstPasswordSetup() {
-        _needsFirstPasswordSetupEmail.value = null
-    }
-
-    private var cloudProgressSyncListener: ((points: Int, streakDays: Int, completedToday: Int, weeklyCsv: String, lastActiveDateKey: String) -> Unit)? = null
-    private var cloudLanguageSyncListener: ((languageCode: String) -> Unit)? = null
-    private var cloudMascotSyncListener: ((mascotId: String, blendHex: String) -> Unit)? = null
-    private var cloudAiSaveListener: ((
-        messageId: String,
-        conversationId: String,
-        conversationTitle: String,
-        subjectId: String,
-        topicName: String,
-        role: String,
-        content: String,
-        sourceDocName: String?,
-        usedDeepThinking: Boolean,
-        createdAtMs: Long
-    ) -> Unit)? = null
-    private var cloudAiDeleteListener: ((conversationId: String) -> Unit)? = null
-
-    fun setCloudProgressSyncListener(
-        listener: ((points: Int, streakDays: Int, completedToday: Int, weeklyCsv: String, lastActiveDateKey: String) -> Unit)?
-    ) {
+    fun setCloudProgressSyncListener(listener: ((Int, Int, Int, String, String) -> Unit)?) {
         cloudProgressSyncListener = listener
     }
 
-    fun setCloudLanguageSyncListener(listener: ((languageCode: String) -> Unit)?) {
+    fun setCloudLanguageSyncListener(listener: ((String) -> Unit)?) {
         cloudLanguageSyncListener = listener
     }
 
-    fun setCloudMascotSyncListener(listener: ((mascotId: String, blendHex: String) -> Unit)?) {
-        cloudMascotSyncListener = listener
+    fun setCloudStudyAndMascotSyncListener(
+        listener: ((String, String, String, String, Int, Int, String, String) -> Unit)?
+    ) {
+        cloudStudyAndMascotSyncListener = listener
     }
 
     fun setCloudAiSyncListeners(
@@ -322,14 +393,55 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         cloudAiDeleteListener = onDelete
     }
 
+    fun setCloudWorkspaceSyncListeners(
+        onSaveNote: ((NoteDocumentEntity) -> Unit)?,
+        onDeleteNote: ((String) -> Unit)?,
+        onSaveArtifact: ((StudyArtifactEntity) -> Unit)?,
+        onDeleteArtifact: ((String) -> Unit)?,
+        onSaveSubject: ((CustomSubjectEntity) -> Unit)?,
+        onDeleteSubject: ((String) -> Unit)?,
+        onSaveTask: ((TaskEntity) -> Unit)?,
+        onDeleteTask: ((String) -> Unit)?,
+        onSaveEvent: ((CalendarEventEntity) -> Unit)?,
+        onDeleteEvent: ((String) -> Unit)?,
+        onSaveTeacherMsg: ((String, String, String, String, Long) -> Unit)?
+    ) {
+        cloudNoteSaveListener = onSaveNote
+        cloudNoteDeleteListener = onDeleteNote
+        cloudArtifactSaveListener = onSaveArtifact
+        cloudArtifactDeleteListener = onDeleteArtifact
+        cloudSubjectSaveListener = onSaveSubject
+        cloudSubjectDeleteListener = onDeleteSubject
+        cloudTaskSaveListener = onSaveTask
+        cloudTaskDeleteListener = onDeleteTask
+        cloudEventSaveListener = onSaveEvent
+        cloudEventDeleteListener = onDeleteEvent
+        cloudTeacherSaveListener = onSaveTeacherMsg
+    }
+
+    private fun triggerStudyAndMascotCloudSync(userOverride: UserProfileEntity? = null) {
+        val u = userOverride ?: userProfile.value ?: return
+        val s = settings.value
+        val hex = MascotCatalog.argbToHex(s.mascotBlendColorArgb)
+        cloudStudyAndMascotSyncListener?.invoke(
+            s.selectedMascotId,
+            s.unlockedMascotIdsCsv,
+            hex,
+            s.purchasedColorHexesCsv,
+            s.streakShields,
+            u.dailyStudyMinutes,
+            u.completedStudyDatesCsv,
+            u.hiddenSubjectIdsCsv
+        )
+    }
+
     fun hydrateCloudAiMessages(cloudMessages: List<CloudAiMessageDoc>) {
         val email = _sessionEmail.value ?: return
         if (cloudMessages.isEmpty()) return
         viewModelScope.launch {
             cloudMessages.forEach { doc ->
                 val cid = doc.id.ifBlank { return@forEach }
-                val existing = repo.getAiMessageByCloudId(email, cid)
-                if (existing == null) {
+                if (repo.getAiMessageByCloudId(email, cid) == null) {
                     repo.insertAiMessage(
                         AiMessageEntity(
                             userEmail = email,
@@ -350,32 +462,140 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun hydrateCloudWorkspace(bundle: CloudWorkspaceBundle) {
+        val email = _sessionEmail.value ?: return
+        viewModelScope.launch {
+            bundle.customSubjects.forEach { cs ->
+                if (cs.subjectId.isNotBlank() && repo.getCustomSubject(email, cs.subjectId) == null) {
+                    repo.upsertCustomSubject(
+                        CustomSubjectEntity(
+                            subjectId = cs.subjectId,
+                            userEmail = email,
+                            name = cs.name,
+                            shortName = cs.shortName,
+                            colorHex = cs.colorHex,
+                            topicsCsv = cs.topicsCsv,
+                            createdAt = cs.createdAtMs.coerceAtLeast(1L)
+                        )
+                    )
+                }
+            }
+            bundle.studyArtifacts.forEach { sa ->
+                if (sa.id.isNotBlank() && repo.getStudyArtifactByCloudId(email, sa.id) == null) {
+                    repo.upsertStudyArtifact(
+                        StudyArtifactEntity(
+                            userEmail = email,
+                            cloudId = sa.id,
+                            subjectId = sa.subjectId,
+                            topicName = sa.topicName,
+                            artifactType = sa.artifactType,
+                            title = sa.title,
+                            contentJson = sa.contentJson,
+                            updatedAt = sa.updatedAtMs.coerceAtLeast(1L)
+                        )
+                    )
+                }
+            }
+            val currentNotes = notes.value
+            bundle.notes.forEach { cn ->
+                val exists = currentNotes.any { it.fileName == cn.fileName && it.subjectId == cn.subjectId }
+                if (!exists && cn.fileName.isNotBlank()) {
+                    repo.insertNote(
+                        NoteDocumentEntity(
+                            userEmail = email,
+                            subjectId = cn.subjectId,
+                            topicName = cn.topicName.ifBlank { "General" },
+                            fileName = cn.fileName,
+                            fileType = cn.fileType.ifBlank { "TXT" },
+                            localPath = null,
+                            extractedText = cn.extractedText,
+                            sizeBytes = cn.sizeBytes,
+                            isAiReadable = cn.extractedText.isNotBlank(),
+                            isSampleData = false,
+                            isBookmarked = cn.isBookmarked,
+                            createdAt = cn.createdAtMs.coerceAtLeast(1L)
+                        )
+                    )
+                }
+            }
+            val currentTasks = tasks.value
+            bundle.tasks.forEach { ct ->
+                if (ct.title.isNotBlank() && currentTasks.none { it.title == ct.title && it.subjectId == ct.subjectId }) {
+                    repo.insertTask(
+                        TaskEntity(
+                            userEmail = email,
+                            subjectId = ct.subjectId,
+                            title = ct.title,
+                            description = ct.description,
+                            dueDateMillis = ct.dueDateMillis,
+                            priority = ct.priority,
+                            status = ct.status
+                        )
+                    )
+                }
+            }
+            val currentEvents = events.value
+            bundle.calendarEvents.forEach { ce ->
+                if (ce.title.isNotBlank() && currentEvents.none { it.title == ce.title && it.dateMillis == ce.dateMillis }) {
+                    repo.insertEvent(
+                        CalendarEventEntity(
+                            userEmail = email,
+                            subjectId = ce.subjectId,
+                            title = ce.title,
+                            description = ce.description,
+                            type = ce.eventType,
+                            dateMillis = ce.dateMillis,
+                            timeLabel = ce.timeLabel
+                        )
+                    )
+                }
+            }
+            val currentTeacherMsgs = teacherMessages.value
+            bundle.teacherMessages.forEach { tm ->
+                if (tm.text.isNotBlank() && currentTeacherMsgs.none { it.subjectId == tm.subjectId && it.text == tm.text && it.senderRole == tm.senderRole }) {
+                    repo.insertTeacherMessage(
+                        TeacherMessageEntity(
+                            userEmail = email,
+                            subjectId = tm.subjectId,
+                            senderRole = tm.senderRole,
+                            text = tm.text,
+                            isUnread = false,
+                            createdAt = tm.createdAtMs.coerceAtLeast(1L)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     fun ensureLocalSessionForCloudUser(account: CloudUserAccount) {
         val email = account.email.trim().lowercase()
         if (email.isBlank()) return
         viewModelScope.launch {
             val today = todayDateKey()
             val existing = repo.getUser(email)
-            val resolvedPoints = maxOf(existing?.points ?: 0, account.points.toInt())
-            val prevDateKey = listOf(existing?.lastActiveDateKey.orEmpty(), account.lastActiveDateKey).maxOrNull().orEmpty()
-            val baseStreak = maxOf(existing?.streakDays ?: 1, account.streakDays.toInt())
-            val resolvedStreak = if (prevDateKey.isNotBlank() && prevDateKey != today) {
-                computeNextStreak(prevDateKey, baseStreak, today)
-            } else {
-                baseStreak.coerceAtLeast(1)
-            }
-            val resolvedToday = if (prevDateKey == today) {
+            val resolvedPoints = if (existing != null) maxOf(existing.points, account.points.toInt()) else account.points.toInt()
+            val resolvedStreak = if (existing != null) maxOf(existing.streakDays, account.streakDays.toInt()) else account.streakDays.toInt()
+            val resolvedToday = if (account.lastActiveDateKey == today) {
                 maxOf(existing?.completedActivitiesToday ?: 0, account.completedActivitiesToday.toInt())
             } else 0
-            val resolvedWeekly = if ((existing?.points ?: 0) >= account.points.toInt() && existing != null) {
-                existing.weeklyActivityCsv
-            } else {
-                account.weeklyActivityCsv.ifBlank { "0,0,0,0,0,0,1" }
-            }
-            val resolvedSchoolLoc = account.schoolLocation.ifBlank { existing?.schoolLocation.orEmpty() }
+            val resolvedWeekly = account.weeklyActivityCsv.ifBlank { existing?.weeklyActivityCsv ?: "0,0,0,0,0,0,0" }
+            val mergedDates = ((existing?.completedStudyDates.orEmpty()) + account.completedStudyDatesCsv.split(",").filter { it.isNotBlank() })
+                .distinct().sorted().joinToString(",")
+            val resolvedStudyMin = account.dailyStudyMinutes.toInt().takeIf { it >= 5 } ?: existing?.dailyStudyMinutes ?: 15
+
             if (account.languageCode.isNotBlank() && account.languageCode != settings.value.languageCode) {
                 settingsStore.updateLanguage(account.languageCode)
             }
+
+            settingsStore.restoreFromCloudLook(
+                equippedMascotId = account.equippedMascotId,
+                unlockedMascotIdsCsv = account.unlockedMascotIdsCsv,
+                mascotBlendHex = account.mascotBlendHex,
+                purchasedColorHexesCsv = account.purchasedColorHexesCsv,
+                streakFreezers = account.streakFreezers.toInt()
+            )
+
             val entity = if (existing != null) {
                 existing.copy(
                     firstName = account.firstName.ifBlank { existing.firstName },
@@ -384,33 +604,37 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     school = account.school.ifBlank { existing.school },
                     municipality = account.municipality.ifBlank { existing.municipality },
                     comarca = account.comarca.ifBlank { existing.comarca },
-                    schoolLocation = resolvedSchoolLoc,
-                    lastActiveDateKey = today,
+                    schoolLocation = account.schoolLocation.ifBlank { existing.schoolLocation },
+                    lastActiveDateKey = account.lastActiveDateKey.ifBlank { existing.lastActiveDateKey.ifBlank { today } },
                     selectedSubjectsCsv = account.selectedSubjectsCsv.ifBlank { existing.selectedSubjectsCsv },
                     points = resolvedPoints,
                     streakDays = resolvedStreak,
                     completedActivitiesToday = resolvedToday,
                     dailyGoalTarget = account.dailyGoalTarget.toInt().coerceAtLeast(1),
-                    weeklyActivityCsv = resolvedWeekly
+                    weeklyActivityCsv = resolvedWeekly,
+                    dailyStudyMinutes = resolvedStudyMin,
+                    completedStudyDatesCsv = mergedDates,
+                    hiddenSubjectIdsCsv = account.hiddenSubjectIdsCsv.ifBlank { existing.hiddenSubjectIdsCsv }
                 )
             } else {
+                val preset = AllowedAccounts.presetFor(email)
                 UserProfileEntity(
                     email = email,
-                    firstName = account.firstName.ifBlank { "Estudiant" },
-                    lastName = account.lastName,
+                    firstName = account.firstName.ifBlank { preset?.firstName ?: "Estudiant" },
+                    lastName = account.lastName.ifBlank { preset?.lastName.orEmpty() },
                     birthDate = "",
                     stage = if (account.level.contains("Batx", true)) "Batxillerat" else "ESO",
-                    level = account.level.ifBlank { "4t d'ESO" },
-                    school = account.school.ifBlank { "Institut Salvador Vilaseca (Reus)" },
+                    level = account.level.ifBlank { preset?.level ?: "4t d'ESO" },
+                    school = account.school.ifBlank { preset?.school ?: "Institut Salvador Vilaseca (Reus)" },
                     schoolType = "Públic",
                     community = "Catalunya",
                     province = "Tarragona",
                     comarca = account.comarca.ifBlank { "Baix Camp" },
                     municipality = account.municipality.ifBlank { "Reus" },
-                    schoolLocation = resolvedSchoolLoc,
-                    lastActiveDateKey = today,
+                    schoolLocation = account.schoolLocation,
+                    lastActiveDateKey = account.lastActiveDateKey,
                     selectedSubjectsCsv = account.selectedSubjectsCsv.ifBlank {
-                        EducationCatalog.subjects.joinToString("|") { it.name }
+                        EducationCatalog.subjects.filter { !it.isOptative }.joinToString("|") { it.name }
                     },
                     passwordSalt = "",
                     passwordHash = "",
@@ -419,26 +643,36 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     completedActivitiesToday = resolvedToday,
                     dailyGoalTarget = account.dailyGoalTarget.toInt().coerceAtLeast(1),
                     weeklyActivityCsv = resolvedWeekly,
-                    isPreseededSample = false
+                    isPreseededSample = false,
+                    dailyStudyMinutes = resolvedStudyMin,
+                    completedStudyDatesCsv = mergedDates,
+                    hiddenSubjectIdsCsv = account.hiddenSubjectIdsCsv
                 )
             }
             repo.upsertUser(entity)
-            repo.seedNewRegisteredUser(email)
+            if (AllowedAccounts.isAuthorized(email)) {
+                repo.ensureSchoolAccountSeeded(email)
+            } else {
+                repo.seedNewRegisteredUser(email)
+            }
             settingsStore.setActiveSession(email, true)
             _sessionEmail.value = email
         }
     }
 
     fun clearLocalSessionOnSignOut() {
+        stopStudySessionInternal(restoreDnd = true)
         viewModelScope.launch {
+            settingsStore.resetAccountCosmetics()
             settingsStore.setActiveSession(null, false)
             _sessionEmail.value = null
             _activeQuiz.value = null
+            _activeOpenChallenge.value = null
             _aiState.value = AiUiState.Idle
         }
     }
 
-    // AUTHENTICATION (Local fallback allows any valid email; Google Sign-In handles cloud accounts)
+    // AUTHENTICATION (@savi.cat institutional provisioning + Firebase Email/Password + Google)
     fun login(emailRaw: String, passwordRaw: String, rememberMe: Boolean) {
         val email = emailRaw.trim().lowercase()
         val password = passwordRaw
@@ -456,10 +690,44 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             _isEmailAuthLoading.value = true
             try {
-                val localUser = repo.getUser(email)
-                if (localUser != null && localUser.passwordHash.isBlank()) {
-                    _needsFirstPasswordSetupEmail.value = localUser.email
-                    return@launch
+                if (AllowedAccounts.isAuthorized(email)) {
+                    val schoolRes = signInOrProvisionSchoolAccount(email, password)
+                    if (schoolRes.isSuccess) {
+                        repo.ensureSchoolAccountSeeded(email)
+                        val existingProfile = repo.getUser(email)
+                        val cloudRepo = CloudSocialRepository(getApplication())
+                        val cloudAcc = cloudRepo.getMyAccount().getOrNull()
+                        if (cloudAcc == null && existingProfile != null) {
+                            cloudRepo.upsertUserAccountAndPublicProfile(
+                                email = email,
+                                firstName = existingProfile.firstName,
+                                lastName = existingProfile.lastName,
+                                level = existingProfile.level,
+                                school = existingProfile.school,
+                                municipality = existingProfile.municipality,
+                                comarca = existingProfile.comarca,
+                                schoolLocation = existingProfile.schoolLocation,
+                                languageCode = settings.value.languageCode,
+                                lastActiveDateKey = todayDateKey(),
+                                selectedSubjectsCsv = existingProfile.selectedSubjectsCsv,
+                                dailyStudyMinutes = existingProfile.dailyStudyMinutes,
+                                points = 0,
+                                streakDays = 0,
+                                completedActivitiesToday = 0,
+                                dailyGoalTarget = 3,
+                                weeklyActivityCsv = "0,0,0,0,0,0,0",
+                                isNewAccount = true
+                            )
+                        }
+                        settingsStore.setActiveSession(email, rememberMe)
+                        _sessionEmail.value = email
+                        _toastMessage.value = "Sessió @savi.cat connectada al núvol!"
+                        return@launch
+                    } else {
+                        val err = schoolRes.exceptionOrNull() as? CloudEmailAuthException
+                        _authError.value = err?.userMessage ?: "Contrasenya incorrecta per al compte @savi.cat."
+                        return@launch
+                    }
                 }
 
                 val cloudRes = signInWithCloudEmail(email, password)
@@ -471,17 +739,13 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 val err = cloudRes.exceptionOrNull() as? CloudEmailAuthException
-                // Local-only fallback for existing offline Room accounts created before cloud sync
+                val localUser = repo.getUser(email)
                 if (localUser != null && localUser.passwordHash.isNotBlank() &&
                     PasswordHasher.verify(password, localUser.passwordSalt, localUser.passwordHash)
                 ) {
                     settingsStore.setActiveSession(localUser.email, rememberMe)
                     _sessionEmail.value = localUser.email
-                    _toastMessage.value = if (err?.errorCode == "ERROR_OPERATION_NOT_ALLOWED") {
-                        "Accés local iniciat. Activa Email/Password a Firebase per sincronitzar al núvol."
-                    } else {
-                        "Benvingut/da de nou, ${localUser.firstName}! (accés local)"
-                    }
+                    _toastMessage.value = "Benvingut/da de nou, ${localUser.firstName}! (accés local)"
                     return@launch
                 }
 
@@ -491,9 +755,9 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     err?.errorCode == "NETWORK_ERROR" || err?.errorCode == "ERROR_TOO_MANY_REQUESTS" || err?.errorCode == "ERROR_USER_DISABLED" ->
                         err.userMessage
                     isGoogleEmail ->
-                        "Correu o contrasenya de PiuApunts incorrectes. Si entres amb el teu compte de Google, prem «Continua amb Google» (o registra una contrasenya pròpia a «Registra't»)."
+                        "Correu o contrasenya de PiuApunts incorrectes. Si entres amb Google, prem «Continua amb Google»."
                     else ->
-                        err?.userMessage ?: "Correu o contrasenya incorrectes. Prem «Registra't» per crear un compte o «Continua amb Google»."
+                        err?.userMessage ?: "Correu o contrasenya incorrectes. Prem «Registra't» per crear un compte."
                 }
             } finally {
                 _isEmailAuthLoading.value = false
@@ -513,7 +777,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 val res = sendCloudPasswordReset(email)
                 if (res.isSuccess) {
                     _authError.value = null
-                    _toastMessage.value = "T'hem enviat un correu per restablir la contrasenya (revisa també correu brossa)."
+                    _toastMessage.value = "T'hem enviat un correu per restablir la contrasenya."
                 } else {
                     val err = res.exceptionOrNull() as? CloudEmailAuthException
                     _authError.value = err?.userMessage ?: "No s'ha pogut enviar el correu de recuperació."
@@ -538,7 +802,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
             _authError.value = null
             settingsStore.setActiveSession(user.email, rememberMe)
             _sessionEmail.value = user.email
-            _toastMessage.value = "Contrasenya configurada! Bon dia, ${user.firstName}!"
+            _toastMessage.value = "Contrasenya configurada!"
         }
     }
 
@@ -581,7 +845,64 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     _authError.value = "Tria almenys una assignatura."; false
                 } else true
             }
+            4 -> {
+                if (d.dailyStudyMinutes < 5) {
+                    _authError.value = "Tria almenys 5 minuts d'estudi al dia."; false
+                } else true
+            }
             else -> true
+        }
+    }
+
+    fun sendRegistrationVerificationCode() {
+        val d = _regDraft.value
+        val email = d.email.trim().lowercase()
+        if (!email.contains("@") || !email.contains(".")) {
+            _authError.value = "Introdueix un correu electrònic vàlid."
+            return
+        }
+        viewModelScope.launch {
+            _isEmailAuthLoading.value = true
+            _authError.value = null
+            try {
+                val code = RegistrationEmailService.generateSixDigitCode()
+                val fullName = "${d.firstName.trim()} ${d.lastName.trim()}".trim()
+                if (RegistrationEmailService.hasCustomCodeMailer()) {
+                    val res = RegistrationEmailService.sendVerificationCode(email, fullName, code)
+                    if (res.isSuccess) {
+                        val info = res.getOrThrow()
+                        _regDraft.value = _regDraft.value.copy(
+                            verificationCodeSent = true,
+                            expectedVerificationCode = code,
+                            verificationInfoMessage = info.deliveryInfoMessage,
+                            usingFirebaseLinkVerification = false
+                        )
+                        _toastMessage.value = "Codi de verificació enviat des de PiuApunts!"
+                    } else {
+                        _authError.value = "No s'ha pogut enviar el correu de verificació."
+                    }
+                } else {
+                    // Provision Firebase Auth account if not yet created and dispatch Firebase email verification link
+                    if (Firebase.auth.currentUser == null || Firebase.auth.currentUser?.email?.equals(email, true) != true) {
+                        val reg = registerWithCloudEmail(email, d.password)
+                        if (reg.isFailure) {
+                            val err = reg.exceptionOrNull() as? CloudEmailAuthException
+                            _authError.value = err?.userMessage ?: "No s'ha pogut registrar aquest correu."
+                            return@launch
+                        }
+                    }
+                    RegistrationEmailService.sendFirebaseVerificationLink()
+                    _regDraft.value = _regDraft.value.copy(
+                        verificationCodeSent = true,
+                        expectedVerificationCode = "",
+                        verificationInfoMessage = "Hem enviat un correu de confirmació de PiuApunts a $email. Obre l'enllaç rebut i prem «Verificar i entrar».",
+                        usingFirebaseLinkVerification = true
+                    )
+                    _toastMessage.value = "Correu de confirmació enviat a $email"
+                }
+            } finally {
+                _isEmailAuthLoading.value = false
+            }
         }
     }
 
@@ -596,75 +917,73 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
             _isEmailAuthLoading.value = true
             _authError.value = null
             try {
-                val existing = repo.getUser(email)
-                if (existing != null && existing.passwordHash.isNotBlank()) {
-                    _authError.value = "Aquest correu electrònic ja està registrat. Inicia la sessió."
-                    return@launch
-                }
-
-                val cloudRes = registerWithCloudEmail(email, d.password)
-                if (cloudRes.isFailure) {
-                    val err = cloudRes.exceptionOrNull() as? CloudEmailAuthException
-                    _authError.value = err?.userMessage ?: "No s'ha pogut crear el compte al núvol."
-                    return@launch
+                if (d.verificationCodeSent && !d.usingFirebaseLinkVerification) {
+                    if (d.enteredVerificationCode.trim() != d.expectedVerificationCode) {
+                        _authError.value = "El codi de 6 dígits no coincideix. Revisa el teu correu."
+                        return@launch
+                    }
+                    val cloudRes = registerWithCloudEmail(email, d.password)
+                    if (cloudRes.isFailure) {
+                        val err = cloudRes.exceptionOrNull() as? CloudEmailAuthException
+                        _authError.value = err?.userMessage ?: "No s'ha pogut crear el compte al núvol."
+                        return@launch
+                    }
+                } else {
+                    val fbUser = Firebase.auth.currentUser
+                    if (fbUser == null || !fbUser.email.equals(email, true)) {
+                        val cloudRes = registerWithCloudEmail(email, d.password)
+                        if (cloudRes.isFailure) {
+                            val err = cloudRes.exceptionOrNull() as? CloudEmailAuthException
+                            _authError.value = err?.userMessage ?: "No s'ha pogut crear el compte al núvol."
+                            return@launch
+                        }
+                    } else if (d.usingFirebaseLinkVerification) {
+                        runCatching { fbUser.reload().await() }
+                        if (Firebase.auth.currentUser?.isEmailVerified != true) {
+                            _authError.value = "Encara no s'ha confirmat l'enllaç al teu correu ($email). Obre el correu i torna a prémer el botó."
+                            return@launch
+                        }
+                    }
                 }
 
                 val salt = PasswordHasher.generateSalt()
                 val hash = PasswordHasher.hash(d.password, salt)
                 val chosenSchool = d.customSchool.ifBlank { d.school }
-                val today = todayDateKey()
                 val subjectsCsv = d.selectedSubjects.joinToString("|")
-                val entity = if (existing != null) {
-                    existing.copy(
-                        firstName = d.firstName.trim(),
-                        lastName = d.lastName.trim(),
-                        birthDate = d.birthDate.trim(),
-                        stage = d.stage,
-                        level = d.level,
-                        school = chosenSchool,
-                        schoolType = d.schoolType,
-                        community = d.community,
-                        province = d.province,
-                        comarca = d.comarca,
-                        municipality = d.municipality,
-                        schoolLocation = d.schoolLocation.trim(),
-                        lastActiveDateKey = today,
-                        selectedSubjectsCsv = subjectsCsv,
-                        passwordSalt = salt,
-                        passwordHash = hash
-                    )
-                } else {
-                    UserProfileEntity(
-                        email = email,
-                        firstName = d.firstName.trim(),
-                        lastName = d.lastName.trim(),
-                        birthDate = d.birthDate.trim(),
-                        stage = d.stage,
-                        level = d.level,
-                        school = chosenSchool,
-                        schoolType = d.schoolType,
-                        community = d.community,
-                        province = d.province,
-                        comarca = d.comarca,
-                        municipality = d.municipality,
-                        schoolLocation = d.schoolLocation.trim(),
-                        lastActiveDateKey = today,
-                        selectedSubjectsCsv = subjectsCsv,
-                        passwordSalt = salt,
-                        passwordHash = hash,
-                        streakDays = 1,
-                        points = 50,
-                        completedActivitiesToday = 0,
-                        dailyGoalTarget = 3,
-                        weeklyActivityCsv = "0,0,0,0,0,0,1",
-                        isPreseededSample = false
-                    )
-                }
+                val safeMinutes = d.dailyStudyMinutes.coerceIn(5, 240)
+                val entity = UserProfileEntity(
+                    email = email,
+                    firstName = d.firstName.trim(),
+                    lastName = d.lastName.trim(),
+                    birthDate = d.birthDate.trim(),
+                    stage = d.stage,
+                    level = d.level,
+                    school = chosenSchool,
+                    schoolType = d.schoolType,
+                    community = d.community,
+                    province = d.province,
+                    comarca = d.comarca,
+                    municipality = d.municipality,
+                    schoolLocation = d.schoolLocation.trim(),
+                    lastActiveDateKey = "",
+                    selectedSubjectsCsv = subjectsCsv,
+                    passwordSalt = salt,
+                    passwordHash = hash,
+                    streakDays = 0,
+                    points = 0,
+                    completedActivitiesToday = 0,
+                    dailyGoalTarget = 3,
+                    weeklyActivityCsv = "0,0,0,0,0,0,0",
+                    isPreseededSample = false,
+                    dailyStudyMinutes = safeMinutes,
+                    completedStudyDatesCsv = "",
+                    hiddenSubjectIdsCsv = ""
+                )
 
+                settingsStore.resetAccountCosmetics()
                 repo.upsertUser(entity)
                 repo.seedNewRegisteredUser(email)
 
-                // Immediately persist Firestore user profile before releasing isEmailAuthLoading so MainShell doesn't flash onboarding
                 val cloudRepo = CloudSocialRepository(getApplication())
                 cloudRepo.upsertUserAccountAndPublicProfile(
                     email = email,
@@ -676,20 +995,25 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     comarca = entity.comarca,
                     schoolLocation = entity.schoolLocation,
                     languageCode = settings.value.languageCode,
-                    lastActiveDateKey = today,
+                    lastActiveDateKey = "",
                     selectedSubjectsCsv = subjectsCsv,
-                    points = entity.points,
-                    streakDays = entity.streakDays,
-                    completedActivitiesToday = entity.completedActivitiesToday,
-                    dailyGoalTarget = entity.dailyGoalTarget,
-                    weeklyActivityCsv = entity.weeklyActivityCsv,
+                    dailyStudyMinutes = safeMinutes,
+                    equippedMascotId = MascotCatalog.DEFAULT_MASCOT_ID,
+                    purchasedColorHexesCsv = "#FFFFFF",
+                    mascotBlendHex = "#FFFFFF",
+                    points = 0,
+                    streakDays = 0,
+                    completedActivitiesToday = 0,
+                    dailyGoalTarget = 3,
+                    weeklyActivityCsv = "0,0,0,0,0,0,0",
                     isNewAccount = true
                 )
+                cloudRepo.ensureDefaultSaviPeersLinked(email, entity.fullName)
 
                 settingsStore.setActiveSession(email, true)
                 _sessionEmail.value = email
                 _regDraft.value = RegistrationDraft()
-                _toastMessage.value = "Compte creat i sincronitzat al núvol! Benvingut/da a PiuApunts!"
+                _toastMessage.value = "Compte creat! Comences amb 0 punts i objectiu de $safeMinutes min/dia."
                 onSuccess()
             } finally {
                 _isEmailAuthLoading.value = false
@@ -698,15 +1022,18 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun logout() {
+        stopStudySessionInternal(restoreDnd = true)
         viewModelScope.launch {
+            settingsStore.resetAccountCosmetics()
             settingsStore.setActiveSession(null, false)
             _sessionEmail.value = null
             _activeQuiz.value = null
+            _activeOpenChallenge.value = null
             _aiState.value = AiUiState.Idle
         }
     }
 
-    // PROFILE & SETTINGS
+    // PROFILE, STUDY GOAL & SETTINGS
     fun updateProfile(
         firstName: String,
         lastName: String,
@@ -731,7 +1058,82 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     selectedSubjectsCsv = subjects.joinToString("|").ifBlank { current.selectedSubjectsCsv }
                 )
             )
-            _toastMessage.value = "Perfil actualitzat correctament."
+            _toastMessage.value = "Perfil actualitzat!"
+        }
+    }
+
+    fun updateDailyStudyMinutes(minutes: Int) {
+        val current = userProfile.value ?: return
+        val safeMin = minutes.coerceIn(5, 240)
+        viewModelScope.launch {
+            val updated = current.copy(dailyStudyMinutes = safeMin)
+            repo.updateUser(updated)
+            triggerStudyAndMascotCloudSync(updated)
+            _toastMessage.value = "Objectiu diari d'estudi: $safeMin min/dia"
+        }
+    }
+
+    fun toggleSubjectVisibility(subjectId: String) {
+        val current = userProfile.value ?: return
+        viewModelScope.launch {
+            val hidden = current.hiddenSubjectIds.toMutableSet()
+            val added = if (subjectId in hidden) {
+                hidden.remove(subjectId)
+                false
+            } else {
+                hidden.add(subjectId)
+                true
+            }
+            val updated = current.copy(hiddenSubjectIdsCsv = hidden.joinToString(","))
+            repo.updateUser(updated)
+            triggerStudyAndMascotCloudSync(updated)
+            _toastMessage.value = if (added) "Assignatura ocultada del teu curs." else "Assignatura activada de nou."
+        }
+    }
+
+    fun createCustomSubject(name: String, shortName: String, colorHex: String, initialTopics: List<String>) {
+        val email = _sessionEmail.value ?: return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) return
+        val id = "custom_${UUID.randomUUID().toString().take(8)}"
+        val now = System.currentTimeMillis()
+        val topicsCsv = initialTopics.map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("Tema 1") }.joinToString("|")
+        val entity = CustomSubjectEntity(
+            subjectId = id,
+            userEmail = email,
+            name = cleanName,
+            shortName = shortName.trim().ifBlank { cleanName.take(12) },
+            colorHex = colorHex.ifBlank { "#55B8A7" },
+            topicsCsv = topicsCsv,
+            createdAt = now
+        )
+        viewModelScope.launch {
+            repo.upsertCustomSubject(entity)
+            cloudSubjectSaveListener?.invoke(entity)
+            _toastMessage.value = "Assignatura «$cleanName» creada al núvol!"
+        }
+    }
+
+    fun addTopicToCustomSubject(subjectId: String, topicTitle: String) {
+        val email = _sessionEmail.value ?: return
+        val cleanTopic = topicTitle.trim()
+        if (cleanTopic.isBlank()) return
+        viewModelScope.launch {
+            val existing = repo.getCustomSubject(email, subjectId) ?: return@launch
+            val updatedTopics = (existing.topicsList + cleanTopic).distinct().joinToString("|")
+            val updated = existing.copy(topicsCsv = updatedTopics)
+            repo.upsertCustomSubject(updated)
+            cloudSubjectSaveListener?.invoke(updated)
+            _toastMessage.value = "Tema «$cleanTopic» afegit!"
+        }
+    }
+
+    fun deleteCustomSubject(subjectId: String) {
+        val email = _sessionEmail.value ?: return
+        viewModelScope.launch {
+            repo.deleteCustomSubject(email, subjectId)
+            cloudSubjectDeleteListener?.invoke(subjectId)
+            _toastMessage.value = "Assignatura eliminada."
         }
     }
 
@@ -764,8 +1166,8 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 val salt = PasswordHasher.generateSalt()
                 val hash = PasswordHasher.hash(newPass, salt)
                 repo.updateUser(user.copy(passwordSalt = salt, passwordHash = hash))
-                _toastMessage.value = "Contrasenya local canviada correctament."
-                onDone(true, "Contrasenya local canviada correctament.")
+                _toastMessage.value = "Contrasenya canviada correctament."
+                onDone(true, "Contrasenya canviada correctament.")
             }
         }
     }
@@ -784,17 +1186,20 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectMascot(mascotId: String) = viewModelScope.launch {
-        val cleanId = MascotCatalog.byId(mascotId).id
+        val cleanId = MascotCatalog.normalizeId(mascotId)
         settingsStore.updateSelectedMascot(cleanId)
-        val hex = MascotCatalog.argbToHex(settings.value.mascotBlendColorArgb)
-        cloudMascotSyncListener?.invoke(cleanId, hex)
-        _toastMessage.value = "${MascotCatalog.byId(cleanId).name} ara és la teva mascota activa!"
+        triggerStudyAndMascotCloudSync()
+        _toastMessage.value = if (cleanId.isBlank()) {
+            "Sense mascota equipada."
+        } else {
+            "${MascotCatalog.byId(cleanId).name} ara és la teva mascota activa!"
+        }
     }
 
     fun unlockMascot(spec: MascotSpec) = viewModelScope.launch {
         val u = userProfile.value ?: return@launch
         val unlocked = MascotCatalog.parseUnlockedIds(settings.value.unlockedMascotIdsCsv)
-        if (spec.id in unlocked || spec.costPoints == 0) {
+        if (spec.id in unlocked) {
             selectMascot(spec.id)
             return@launch
         }
@@ -803,38 +1208,58 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
             return@launch
         }
         val nextPoints = (u.points - spec.costPoints).coerceAtLeast(0)
-        repo.updateUser(u.copy(points = nextPoints))
+        val updatedUser = u.copy(points = nextPoints)
+        repo.updateUser(updatedUser)
         settingsStore.addUnlockedMascot(spec.id)
         settingsStore.updateSelectedMascot(spec.id)
-        val hex = MascotCatalog.argbToHex(settings.value.mascotBlendColorArgb)
         cloudProgressSyncListener?.invoke(nextPoints, u.streakDays, u.completedActivitiesToday, u.weeklyActivityCsv, u.lastActiveDateKey)
-        cloudMascotSyncListener?.invoke(spec.id, hex)
+        triggerStudyAndMascotCloudSync(updatedUser)
         _toastMessage.value = "Has desbloquejat ${spec.name}! (-${spec.costPoints} punts)"
     }
 
-    fun setMascotBlendColor(argb: Long) = viewModelScope.launch {
-        settingsStore.updateMascotBlendColor(argb)
+    fun selectOrBuyPaletteColor(argb: Long) = viewModelScope.launch {
         val hex = MascotCatalog.argbToHex(argb)
-        cloudMascotSyncListener?.invoke(settings.value.selectedMascotId, hex)
+        val purchased = MascotCatalog.parsePurchasedColors(settings.value.purchasedColorHexesCsv)
+        if (hex in purchased) {
+            settingsStore.updateMascotBlendColor(argb)
+            triggerStudyAndMascotCloudSync()
+            return@launch
+        }
+        val u = userProfile.value ?: return@launch
+        val cost = MascotCatalog.COLOR_UNLOCK_COST
+        if (u.points < cost) {
+            _toastMessage.value = "Cada color nou costa $cost punts."
+            return@launch
+        }
+        val nextPoints = (u.points - cost).coerceAtLeast(0)
+        val updatedUser = u.copy(points = nextPoints)
+        repo.updateUser(updatedUser)
+        settingsStore.addPurchasedColorHex(hex)
+        settingsStore.updateMascotBlendColor(argb)
+        cloudProgressSyncListener?.invoke(nextPoints, u.streakDays, u.completedActivitiesToday, u.weeklyActivityCsv, u.lastActiveDateKey)
+        triggerStudyAndMascotCloudSync(updatedUser)
+        _toastMessage.value = "Color $hex afegit a la teva paleta! (-$cost punts)"
     }
 
     fun buyStreakShield() = viewModelScope.launch {
         val u = userProfile.value ?: return@launch
         val cost = MascotCatalog.STREAK_SHIELD_COST
         if (u.points < cost) {
-            _toastMessage.value = "Necessites $cost punts per comprar un escut de ratxa."
+            _toastMessage.value = "Necessites $cost punts per comprar un congelador de ratxa."
             return@launch
         }
         val currentShields = settings.value.streakShields
         if (currentShields >= 10) {
-            _toastMessage.value = "Ja tens el màxim d'escuts de ratxa (10)."
+            _toastMessage.value = "Ja tens el màxim de congeladors de ratxa (10)."
             return@launch
         }
         val nextPoints = (u.points - cost).coerceAtLeast(0)
-        repo.updateUser(u.copy(points = nextPoints))
+        val updatedUser = u.copy(points = nextPoints)
+        repo.updateUser(updatedUser)
         settingsStore.updateStreakShields(currentShields + 1)
         cloudProgressSyncListener?.invoke(nextPoints, u.streakDays, u.completedActivitiesToday, u.weeklyActivityCsv, u.lastActiveDateKey)
-        _toastMessage.value = "Escut de ratxa activat! Ara en tens ${currentShields + 1}."
+        triggerStudyAndMascotCloudSync(updatedUser)
+        _toastMessage.value = "Congelador de ratxa comprat! Ara en tens ${currentShields + 1}."
     }
 
     fun selectSubscriptionPlan(planId: String) = viewModelScope.launch {
@@ -847,91 +1272,186 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         settingsStore.updateShowSponsorBanner(enabled)
     }
 
-    fun recordFriendChallengeReward(points: Int) = viewModelScope.launch {
-        awardPointsAndActivity(points)
-        _toastMessage.value = "Repte amb amic completat! (+$points punts)"
-    }
-
-    // GAMIFICATION HELPERS (enhanced streaks, milestone bonuses, daily goal bonus, streak shields)
-    private suspend fun awardPointsAndActivity(pointsToAdd: Int) {
+    // ---- STRICT POINT RULES (clamped >= 0) ----
+    private suspend fun applyStrictPointsDelta(delta: Int, markStudyDayCompleted: Boolean = false) {
         val u = userProfile.value ?: return
         val today = todayDateKey()
-        val currentShields = settings.value.streakShields
-        val (nextStreak, usedShield) = computeNextStreakWithShield(u.lastActiveDateKey, u.streakDays, today, currentShields)
-        if (usedShield) {
-            settingsStore.updateStreakShields((currentShields - 1).coerceAtLeast(0))
-        }
+        val nextPoints = (u.points + delta).coerceAtLeast(0)
+        var nextStreak = u.streakDays
+        var nextCompletedDatesCsv = u.completedStudyDatesCsv
+        var nextLastActive = u.lastActiveDateKey
         val weekly = u.weeklyActivity.toMutableList()
-        if (weekly.isNotEmpty()) weekly[weekly.lastIndex] = weekly.last() + 1
-        val prevToday = if (u.lastActiveDateKey == today) u.completedActivitiesToday else 0
-        val nextToday = prevToday + 1
 
-        var bonusPoints = 0
-        val bonusNotes = mutableListOf<String>()
-        if (usedShield) {
-            bonusNotes.add("Escut utilitzat: ratxa salvada!")
-        }
-        if (prevToday < u.dailyGoalTarget && nextToday >= u.dailyGoalTarget) {
-            bonusPoints += 25
-            bonusNotes.add("Objectiu diari completat (+25 pts)")
-        }
-        if (nextStreak > u.streakDays) {
-            when (nextStreak) {
-                3 -> { bonusPoints += 30; bonusNotes.add("Ratxa de 3 dies (+30 pts)") }
-                7 -> {
-                    bonusPoints += 75
-                    settingsStore.updateStreakShields((settings.value.streakShields + 1).coerceAtMost(10))
-                    bonusNotes.add("Ratxa de 7 dies (+75 pts + 1 escut!)")
+        if (markStudyDayCompleted) {
+            val shields = settings.value.streakShields
+            val alreadyCompletedToday = today in u.completedStudyDates
+            if (!alreadyCompletedToday) {
+                val (computedStreak, usedShield) = computeNextStreakWithShield(u.lastActiveDateKey, u.streakDays, today, shields)
+                if (usedShield) {
+                    settingsStore.updateStreakShields((shields - 1).coerceAtLeast(0))
                 }
-                14 -> { bonusPoints += 150; bonusNotes.add("Ratxa de 14 dies (+150 pts)") }
-                30 -> { bonusPoints += 300; bonusNotes.add("Ratxa de 30 dies (+300 pts)") }
+                nextStreak = computedStreak
+                nextCompletedDatesCsv = (u.completedStudyDates + today).sorted().joinToString(",")
+                nextLastActive = today
             }
+            if (weekly.isNotEmpty()) weekly[weekly.lastIndex] = weekly.last() + 1
         }
 
-        val nextPoints = u.points + pointsToAdd + bonusPoints
+        val prevToday = if (u.lastActiveDateKey == today) u.completedActivitiesToday else 0
+        val nextToday = if (markStudyDayCompleted || delta > 0) prevToday + 1 else prevToday
         val nextWeeklyCsv = weekly.joinToString(",")
-        repo.updateUser(
-            u.copy(
-                points = nextPoints,
-                streakDays = nextStreak,
-                completedActivitiesToday = nextToday,
-                weeklyActivityCsv = nextWeeklyCsv,
-                lastActiveDateKey = today
-            )
+        val updated = u.copy(
+            points = nextPoints,
+            streakDays = nextStreak,
+            completedActivitiesToday = nextToday,
+            weeklyActivityCsv = nextWeeklyCsv,
+            lastActiveDateKey = if (nextLastActive.isBlank() && delta != 0) today else nextLastActive,
+            completedStudyDatesCsv = nextCompletedDatesCsv
         )
-        cloudProgressSyncListener?.invoke(nextPoints, nextStreak, nextToday, nextWeeklyCsv, today)
-        if (bonusNotes.isNotEmpty()) {
-            _toastMessage.value = bonusNotes.joinToString(" · ")
+        repo.updateUser(updated)
+        cloudProgressSyncListener?.invoke(nextPoints, nextStreak, nextToday, nextWeeklyCsv, updated.lastActiveDateKey)
+        if (markStudyDayCompleted) {
+            triggerStudyAndMascotCloudSync(updated)
         }
     }
 
-    fun awardExternalCloudPoints(pointsToAdd: Int) {
+    fun applyExternalCloudPointsDelta(delta: Int) {
         viewModelScope.launch {
-            awardPointsAndActivity(pointsToAdd)
+            applyStrictPointsDelta(delta, markStudyDayCompleted = false)
         }
     }
 
-    fun claimChallenge(challenge: ChallengeEntity) {
-        if (challenge.isClaimed || challenge.currentProgress < challenge.targetProgress) return
-        viewModelScope.launch {
-            repo.updateChallenge(challenge.copy(isClaimed = true))
-            awardPointsAndActivity(challenge.rewardPoints)
-            _toastMessage.value = "Recompensa aconseguida: +${challenge.rewardPoints} punts!"
-        }
+    // ---- STUDY FOCUS SESSION & STREAK FIRE CALENDAR ----
+    fun requestStartStudySession() {
+        if (_isStudySessionActive.value) return
+        _showFocusDndDialog.value = true
     }
 
-    fun advanceDailyChallenge(challenge: ChallengeEntity) {
-        if (challenge.isClaimed) return
-        viewModelScope.launch {
-            val next = (challenge.currentProgress + 1).coerceAtMost(challenge.targetProgress)
-            repo.updateChallenge(challenge.copy(currentProgress = next))
-            if (next >= challenge.targetProgress) {
-                _toastMessage.value = "Repte completat! Ja pots reclamar +${challenge.rewardPoints} punts."
+    fun dismissFocusDndDialog() {
+        _showFocusDndDialog.value = false
+    }
+
+    fun confirmStartStudySession(enableExternalDnd: Boolean) {
+        _showFocusDndDialog.value = false
+        val minutes = (userProfile.value?.dailyStudyMinutes ?: 15).coerceIn(5, 240)
+        val totalSec = minutes * 60
+        if (enableExternalDnd) {
+            PiuNotificationHelper.setFocusDndEnabled(getApplication(), true)
+        }
+        _focusTotalSeconds.value = totalSec
+        _focusRemainingSeconds.value = totalSec
+        _isStudySessionActive.value = true
+        focusTimerJob?.cancel()
+        focusTimerJob = viewModelScope.launch {
+            while (_focusRemainingSeconds.value > 0 && _isStudySessionActive.value) {
+                delay(1000L)
+                _focusRemainingSeconds.value = (_focusRemainingSeconds.value - 1).coerceAtLeast(0)
+            }
+            if (_isStudySessionActive.value && _focusRemainingSeconds.value == 0) {
+                completeStudySession(minutes)
             }
         }
     }
 
-    // NOTES & DOCUMENTS (with automatic subject/topic organization by context!)
+    fun stopStudySessionEarly() {
+        stopStudySessionInternal(restoreDnd = true)
+        _toastMessage.value = "Sessió d'estudi aturada."
+    }
+
+    private fun stopStudySessionInternal(restoreDnd: Boolean) {
+        focusTimerJob?.cancel()
+        focusTimerJob = null
+        _isStudySessionActive.value = false
+        if (restoreDnd) {
+            PiuNotificationHelper.setFocusDndEnabled(getApplication(), false)
+        }
+    }
+
+    private suspend fun completeStudySession(minutesCompleted: Int) {
+        stopStudySessionInternal(restoreDnd = true)
+        val reward = MascotCatalog.DAILY_STUDY_STREAK_REWARD
+        applyStrictPointsDelta(reward, markStudyDayCompleted = true)
+        val newStreak = userProfile.value?.streakDays ?: 1
+        _focusCompletionSummary.value = FocusCompletionSummary(
+            minutesCompleted = minutesCompleted,
+            pointsAwarded = reward,
+            newStreakDays = newStreak
+        )
+        PiuNotificationHelper.showStudySessionCompletedNotification(getApplication(), minutesCompleted, newStreak)
+    }
+
+    // ---- AI OPEN CHALLENGE ("Reptes" = problem / written, NO test) ----
+    fun generateOpenChallenge(subjectId: String, topicName: String, selectedNotes: List<NoteDocumentEntity>) {
+        if (_isGeneratingOpenChallenge.value) return
+        val subjName = subjectDisplayName(subjectId)
+        val lang = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+        viewModelScope.launch {
+            _isGeneratingOpenChallenge.value = true
+            _lastOpenChallengeResult.value = null
+            try {
+                val sources = buildAiSources(selectedNotes.filter { it.isAiReadable })
+                val prompt = PiuAiService.generateOpenChallenge(
+                    subjectId = subjectId,
+                    subjectName = subjName,
+                    topicName = topicName.ifBlank { subjName },
+                    sources = sources,
+                    languageName = lang
+                )
+                _activeOpenChallenge.value = prompt
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _toastMessage.value = "No s'ha pogut generar el repte: ${e.localizedMessage ?: "revisa la connexió"}"
+            } finally {
+                _isGeneratingOpenChallenge.value = false
+            }
+        }
+    }
+
+    fun submitOpenChallengeAnswer(answerText: String) {
+        val current = _activeOpenChallenge.value ?: return
+        if (answerText.trim().length < 5) {
+            _toastMessage.value = "Escriu una resposta una mica més completa abans d'enviar."
+            return
+        }
+        val subjName = subjectDisplayName(current.subjectId)
+        val lang = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+        viewModelScope.launch {
+            _isEvaluatingOpenChallenge.value = true
+            try {
+                val eval = PiuAiService.evaluateOpenChallenge(
+                    promptText = current.prompt,
+                    studentAnswer = answerText.trim(),
+                    rubricHint = current.rubricHint,
+                    subjectName = subjName,
+                    languageName = lang
+                )
+                _lastOpenChallengeResult.value = eval
+                applyStrictPointsDelta(eval.pointsDelta, markStudyDayCompleted = false)
+                val deltaTxt = if (eval.pointsDelta >= 0) "+${eval.pointsDelta}" else "${eval.pointsDelta}"
+                _toastMessage.value = "Repte avaluat: ${eval.gradeOutOf10}/10 ($deltaTxt punts)"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _toastMessage.value = "Error avaluant el repte: ${e.localizedMessage ?: "torna-ho a provar"}"
+            } finally {
+                _isEvaluatingOpenChallenge.value = false
+            }
+        }
+    }
+
+    fun dismissOpenChallenge() {
+        _activeOpenChallenge.value = null
+        _lastOpenChallengeResult.value = null
+    }
+
+    fun subjectDisplayName(subjectId: String): String {
+        EducationCatalog.subjectById(subjectId)?.let { return it.name }
+        customSubjects.value.firstOrNull { it.subjectId == subjectId }?.let { return it.name }
+        return subjectId
+    }
+
+    // NOTES & DOCUMENTS (+10 pts per uploaded file saved to cloud)
     fun importNoteFromUri(uri: Uri, subjectId: String, topicName: String, selectForAi: Boolean = false) {
         val email = _sessionEmail.value ?: return
         viewModelScope.launch {
@@ -947,33 +1467,34 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     com.example.data.model.AutoCategoryResult(subjectId, topicName.ifBlank { "General" }, false)
                 }
-                val newId = repo.insertNote(
-                    NoteDocumentEntity(
-                        userEmail = email,
-                        subjectId = autoCat.subjectId,
-                        topicName = autoCat.topicName,
-                        fileName = imported.fileName,
-                        fileType = imported.fileType,
-                        localPath = imported.localPath,
-                        extractedText = imported.extractedText,
-                        sizeBytes = imported.sizeBytes,
-                        isAiReadable = imported.isAiReadable,
-                        isSampleData = false
-                    )
+                val now = System.currentTimeMillis()
+                val noteEntity = NoteDocumentEntity(
+                    userEmail = email,
+                    subjectId = autoCat.subjectId,
+                    topicName = autoCat.topicName,
+                    fileName = imported.fileName,
+                    fileType = imported.fileType,
+                    localPath = imported.localPath,
+                    extractedText = imported.extractedText,
+                    sizeBytes = imported.sizeBytes,
+                    isAiReadable = imported.isAiReadable,
+                    isSampleData = false,
+                    createdAt = now
                 )
+                val newId = repo.insertNote(noteEntity)
+                cloudNoteSaveListener?.invoke(noteEntity.copy(id = newId))
                 if (selectForAi && newId > 0L) {
                     val updated = (_aiSelectedNoteIds.value + newId).toList().takeLast(3).toSet()
                     _aiSelectedNoteIds.value = updated
                     _aiSelectedSubjectId.value = autoCat.subjectId
                     _aiSelectedTopic.value = autoCat.topicName
                 }
-                awardPointsAndActivity(15)
-                val subjName = EducationCatalog.subjectById(autoCat.subjectId)?.name ?: autoCat.subjectId
+                applyStrictPointsDelta(MascotCatalog.NOTE_UPLOAD_REWARD, markStudyDayCompleted = false)
+                val subjName = subjectDisplayName(autoCat.subjectId)
                 _toastMessage.value = if (autoCat.wasAutoDetected) {
-                    "«${imported.fileName}» organitzat automàticament a $subjName · ${autoCat.topicName}! (+15 pts)"
+                    "«${imported.fileName}» organitzat a $subjName · ${autoCat.topicName}! (+10 pts)"
                 } else {
-                    val msgExtra = if (selectForAi) " i adjuntat al xat IA" else ""
-                    "Document «${imported.fileName}» afegit$msgExtra! (+15 punts)"
+                    "Fitxer «${imported.fileName}» pujat al núvol! (+10 pts)"
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -987,60 +1508,213 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     fun addTextNote(subjectId: String, topicName: String, title: String, content: String) {
         val email = _sessionEmail.value ?: return
         viewModelScope.launch {
-            repo.insertNote(
-                NoteDocumentEntity(
-                    userEmail = email,
-                    subjectId = subjectId,
-                    topicName = topicName.ifBlank { "General" },
-                    fileName = title.ifBlank { "Apunts.txt" },
-                    fileType = "TXT",
-                    localPath = null,
-                    extractedText = content,
-                    sizeBytes = content.toByteArray().size.toLong(),
-                    isAiReadable = content.isNotBlank(),
-                    isSampleData = false
-                )
+            val now = System.currentTimeMillis()
+            val noteEntity = NoteDocumentEntity(
+                userEmail = email,
+                subjectId = subjectId,
+                topicName = topicName.ifBlank { "General" },
+                fileName = title.ifBlank { "Apunts.txt" },
+                fileType = "TXT",
+                localPath = null,
+                extractedText = content,
+                sizeBytes = content.toByteArray().size.toLong(),
+                isAiReadable = content.isNotBlank(),
+                isSampleData = false,
+                createdAt = now
             )
-            awardPointsAndActivity(10)
-            _toastMessage.value = "Apunts desats correctament! (+10 punts)"
+            val newId = repo.insertNote(noteEntity)
+            cloudNoteSaveListener?.invoke(noteEntity.copy(id = newId))
+            _toastMessage.value = "Nota desada al núvol."
         }
     }
 
     fun renameNote(note: NoteDocumentEntity, newName: String) {
         if (newName.isBlank()) return
         viewModelScope.launch {
-            repo.updateNote(note.copy(fileName = newName.trim()))
+            val updated = note.copy(fileName = newName.trim())
+            repo.updateNote(updated)
+            cloudNoteSaveListener?.invoke(updated)
             _toastMessage.value = "Nom del document actualitzat."
         }
     }
 
     fun toggleBookmarkNote(note: NoteDocumentEntity) {
-        viewModelScope.launch { repo.updateNote(note.copy(isBookmarked = !note.isBookmarked)) }
+        viewModelScope.launch {
+            val updated = note.copy(isBookmarked = !note.isBookmarked)
+            repo.updateNote(updated)
+            cloudNoteSaveListener?.invoke(updated)
+        }
     }
 
     fun deleteNote(id: Long) {
         viewModelScope.launch {
+            val existing = notes.value.firstOrNull { it.id == id }
             repo.deleteNote(id)
+            if (existing != null) {
+                cloudNoteDeleteListener?.invoke("note_${existing.createdAt}")
+            }
             _aiSelectedNoteIds.value = _aiSelectedNoteIds.value - id
             _toastMessage.value = "Document eliminat."
         }
     }
 
-    // TASKS
+    // STUDY ARTIFACTS (Flashcards, Outlines & Concept Maps)
+    fun saveStudyArtifact(
+        existingId: Long = 0L,
+        existingCloudId: String? = null,
+        subjectId: String,
+        topicName: String,
+        artifactType: String,
+        title: String,
+        contentJson: String
+    ) {
+        val email = _sessionEmail.value ?: return
+        val now = System.currentTimeMillis()
+        val cid = existingCloudId?.ifBlank { null } ?: "${artifactType.lowercase()}_${UUID.randomUUID().toString().take(8)}"
+        val entity = StudyArtifactEntity(
+            id = existingId,
+            userEmail = email,
+            cloudId = cid,
+            subjectId = subjectId,
+            topicName = topicName.ifBlank { "General" },
+            artifactType = artifactType,
+            title = title.ifBlank { "Recurs d'estudi" },
+            contentJson = contentJson,
+            updatedAt = now
+        )
+        viewModelScope.launch {
+            repo.upsertStudyArtifact(entity)
+            cloudArtifactSaveListener?.invoke(entity)
+            _toastMessage.value = "Desat al núvol!"
+        }
+    }
+
+    fun deleteStudyArtifact(artifact: StudyArtifactEntity) {
+        viewModelScope.launch {
+            repo.deleteStudyArtifact(artifact.id)
+            cloudArtifactDeleteListener?.invoke(artifact.cloudId)
+            _toastMessage.value = "Eliminat."
+        }
+    }
+
+    fun generateAiStudyArtifact(
+        subjectId: String,
+        topicName: String,
+        artifactType: String,
+        selectedNotes: List<NoteDocumentEntity>,
+        onGenerated: (StudyArtifactEntity) -> Unit
+    ) {
+        val email = _sessionEmail.value ?: return
+        if (_isGeneratingArtifact.value) return
+        val subjName = subjectDisplayName(subjectId)
+        val lang = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+        viewModelScope.launch {
+            _isGeneratingArtifact.value = true
+            try {
+                val sources = buildAiSources(selectedNotes.filter { it.isAiReadable })
+                val topicLabel = topicName.ifBlank { subjName }
+                val json = when (artifactType) {
+                    "FLASHCARDS" -> {
+                        val cards = PiuAiService.generateFlashcards(subjName, topicLabel, sources, lang)
+                        val arr = JSONArray()
+                        cards.forEach { c ->
+                            arr.put(JSONObject().apply {
+                                put("id", c.id)
+                                put("front", c.front)
+                                put("back", c.back)
+                            })
+                        }
+                        arr.toString()
+                    }
+                    "OUTLINE" -> {
+                        val items = PiuAiService.generateOutline(subjName, topicLabel, sources, lang)
+                        val arr = JSONArray()
+                        items.forEach { it ->
+                            arr.put(JSONObject().apply {
+                                put("id", it.id)
+                                put("level", it.level)
+                                put("title", it.title)
+                                put("detail", it.detail)
+                            })
+                        }
+                        arr.toString()
+                    }
+                    else -> {
+                        val map = PiuAiService.generateConceptMap(subjName, topicLabel, sources, lang)
+                        val obj = JSONObject().apply {
+                            put("nodes", JSONArray().apply {
+                                map.nodes.forEach { n ->
+                                    put(JSONObject().apply {
+                                        put("id", n.id)
+                                        put("label", n.label)
+                                        put("x", n.xFraction.toDouble())
+                                        put("y", n.yFraction.toDouble())
+                                    })
+                                }
+                            })
+                            put("edges", JSONArray().apply {
+                                map.edges.forEach { e ->
+                                    put(JSONObject().apply {
+                                        put("id", e.id)
+                                        put("fromId", e.fromId)
+                                        put("toId", e.toId)
+                                        put("label", e.label)
+                                    })
+                                }
+                            })
+                        }
+                        obj.toString()
+                    }
+                }
+                val now = System.currentTimeMillis()
+                val cid = "${artifactType.lowercase()}_${UUID.randomUUID().toString().take(8)}"
+                val labelType = when (artifactType) {
+                    "FLASHCARDS" -> "Flashcards"
+                    "OUTLINE" -> "Esquema"
+                    else -> "Mapa conceptual"
+                }
+                val entity = StudyArtifactEntity(
+                    userEmail = email,
+                    cloudId = cid,
+                    subjectId = subjectId,
+                    topicName = topicLabel,
+                    artifactType = artifactType,
+                    title = "$labelType · $topicLabel",
+                    contentJson = json,
+                    updatedAt = now
+                )
+                val newId = repo.upsertStudyArtifact(entity)
+                val saved = entity.copy(id = newId)
+                cloudArtifactSaveListener?.invoke(saved)
+                _toastMessage.value = "$labelType generat amb IA!"
+                onGenerated(saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _toastMessage.value = "Error generant recurs: ${e.localizedMessage ?: "revisa la connexió"}"
+            } finally {
+                _isGeneratingArtifact.value = false
+            }
+        }
+    }
+
+    // TASKS (No arbitrary points for toggling tasks)
     fun addTask(subjectId: String, title: String, description: String, dueDateMillis: Long, priority: String) {
         val email = _sessionEmail.value ?: return
+        val now = System.currentTimeMillis()
+        val task = TaskEntity(
+            userEmail = email,
+            subjectId = subjectId,
+            title = title.trim(),
+            description = description.trim(),
+            dueDateMillis = dueDateMillis,
+            priority = priority,
+            status = "Pendent",
+            createdAt = now
+        )
         viewModelScope.launch {
-            repo.insertTask(
-                TaskEntity(
-                    userEmail = email,
-                    subjectId = subjectId,
-                    title = title.trim(),
-                    description = description.trim(),
-                    dueDateMillis = dueDateMillis,
-                    priority = priority,
-                    status = "Pendent"
-                )
-            )
+            val id = repo.insertTask(task)
+            cloudTaskSaveListener?.invoke(task.copy(id = id))
             _toastMessage.value = "Tasca afegida."
         }
     }
@@ -1048,6 +1722,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateTask(task: TaskEntity) {
         viewModelScope.launch {
             repo.updateTask(task)
+            cloudTaskSaveListener?.invoke(task)
             _toastMessage.value = "Tasca actualitzada."
         }
     }
@@ -1055,36 +1730,39 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     fun toggleTaskCompleted(task: TaskEntity) {
         val newStatus = if (task.status == "Completada") "Pendent" else "Completada"
         viewModelScope.launch {
-            repo.updateTask(task.copy(status = newStatus))
+            val updated = task.copy(status = newStatus)
+            repo.updateTask(updated)
+            cloudTaskSaveListener?.invoke(updated)
             if (newStatus == "Completada") {
-                awardPointsAndActivity(20)
-                _toastMessage.value = "Tasca completada! (+20 punts)"
+                _toastMessage.value = "Tasca marcada com a completada."
             }
         }
     }
 
     fun deleteTask(id: Long) {
         viewModelScope.launch {
+            val existing = tasks.value.firstOrNull { it.id == id }
             repo.deleteTask(id)
+            if (existing != null) cloudTaskDeleteListener?.invoke("task_${existing.createdAt}")
             _toastMessage.value = "Tasca eliminada."
         }
     }
 
-    // CALENDAR EVENTS
+    // CALENDAR EVENTS & AI CALENDAR SIDEKICK
     fun addEvent(subjectId: String, title: String, description: String, type: String, dateMillis: Long, timeLabel: String) {
         val email = _sessionEmail.value ?: return
+        val event = CalendarEventEntity(
+            userEmail = email,
+            subjectId = subjectId,
+            title = title.trim(),
+            description = description.trim(),
+            type = type,
+            dateMillis = dateMillis,
+            timeLabel = timeLabel.ifBlank { "17:00" }
+        )
         viewModelScope.launch {
-            repo.insertEvent(
-                CalendarEventEntity(
-                    userEmail = email,
-                    subjectId = subjectId,
-                    title = title.trim(),
-                    description = description.trim(),
-                    type = type,
-                    dateMillis = dateMillis,
-                    timeLabel = timeLabel.ifBlank { "09:00" }
-                )
-            )
+            val id = repo.insertEvent(event)
+            cloudEventSaveListener?.invoke(event.copy(id = id))
             _toastMessage.value = "Esdeveniment afegit al calendari."
         }
     }
@@ -1092,33 +1770,147 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateEvent(event: CalendarEventEntity) {
         viewModelScope.launch {
             repo.updateEvent(event)
+            cloudEventSaveListener?.invoke(event)
             _toastMessage.value = "Esdeveniment actualitzat."
         }
     }
 
     fun deleteEvent(id: Long) {
         viewModelScope.launch {
+            val existing = events.value.firstOrNull { it.id == id }
             repo.deleteEvent(id)
+            if (existing != null) cloudEventDeleteListener?.invoke("ev_${existing.dateMillis}_${existing.title.hashCode()}")
             _toastMessage.value = "Esdeveniment eliminat."
         }
     }
 
-    // TEACHER COMMUNICATION
+    fun generateCalendarEventsWithAi(promptText: String) {
+        val email = _sessionEmail.value ?: return
+        if (promptText.isBlank() || _isPlanningCalendarAi.value) return
+        val lang = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+        val builtInSummary = EducationCatalog.subjects.joinToString(", ") { "${it.id}=${it.name}" }
+        val customSummary = customSubjects.value.joinToString(", ") { "${it.subjectId}=${it.name}" }
+        val allSummary = listOf(builtInSummary, customSummary).filter { it.isNotBlank() }.joinToString(", ")
+        viewModelScope.launch {
+            _isPlanningCalendarAi.value = true
+            try {
+                val drafts: List<AiCalendarEventDraft> = PiuAiService.parseCalendarEventsFromPrompt(
+                    promptText = promptText.trim(),
+                    todayDateKey = todayDateKey(),
+                    availableSubjectsSummary = allSummary,
+                    languageName = lang
+                )
+                val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                drafts.forEach { d ->
+                    val dateMs = runCatching { fmt.parse(d.dateKey)?.time }.getOrNull() ?: System.currentTimeMillis()
+                    val ev = CalendarEventEntity(
+                        userEmail = email,
+                        subjectId = d.subjectId,
+                        title = d.title,
+                        description = d.description,
+                        type = d.type,
+                        dateMillis = dateMs,
+                        timeLabel = d.timeLabel
+                    )
+                    val id = repo.insertEvent(ev)
+                    cloudEventSaveListener?.invoke(ev.copy(id = id))
+                }
+                _toastMessage.value = if (drafts.isEmpty()) {
+                    "La IA no ha detectat cap esdeveniment concret."
+                } else {
+                    "IA: afegits ${drafts.size} esdeveniments al teu calendari!"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _toastMessage.value = "Error organitzant el calendari amb IA: ${e.localizedMessage ?: "revisa la connexió"}"
+            } finally {
+                _isPlanningCalendarAi.value = false
+            }
+        }
+    }
+
+    // TEACHER COMMUNICATION (AI Subject Teachers with Office Hours, Typing Bubble & ZERO emojis)
     fun sendTeacherMessage(subjectId: String, text: String) {
         val email = _sessionEmail.value ?: return
         val trimmed = text.trim()
         if (trimmed.isBlank()) return
+        val builtInSubj = EducationCatalog.subjectById(subjectId)
+        val customSubj = customSubjects.value.firstOrNull { it.subjectId == subjectId }
+        val subjectName = builtInSubj?.name ?: customSubj?.name ?: subjectId
+        val teacherName = builtInSubj?.teacherName ?: "Prof. de $subjectName"
+        val officeHoursLabel = builtInSubj?.officeHoursLabel() ?: "16:00 – 18:00"
+        val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val isWithinHours = builtInSubj?.isAvailableAtHour(currentHour) ?: (currentHour in 16 until 18)
+        val lang = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+
+        val history = teacherMessages.value
+            .filter { it.subjectId == subjectId }
+            .takeLast(8)
+            .map { it.senderRole to it.text }
+
         viewModelScope.launch {
+            val nowStudent = System.currentTimeMillis()
             repo.insertTeacherMessage(
                 TeacherMessageEntity(
                     userEmail = email,
                     subjectId = subjectId,
                     senderRole = "student",
                     text = trimmed,
-                    isUnread = false
+                    isUnread = false,
+                    createdAt = nowStudent
                 )
             )
-            _toastMessage.value = "Missatge enviat (vista de demostració local)."
+            cloudTeacherSaveListener?.invoke("tm_$nowStudent", subjectId, "student", trimmed, nowStudent)
+
+            _typingTeacherSubjectIds.value = _typingTeacherSubjectIds.value + subjectId
+            try {
+                delay(900L)
+                val reply = PiuAiService.askSubjectTeacher(
+                    subjectName = subjectName,
+                    teacherName = teacherName,
+                    officeHoursLabel = officeHoursLabel,
+                    isWithinHours = isWithinHours,
+                    question = trimmed,
+                    historyPairs = history,
+                    languageName = lang
+                )
+                if (reply.isNotBlank()) {
+                    val nowTeacher = System.currentTimeMillis()
+                    repo.insertTeacherMessage(
+                        TeacherMessageEntity(
+                            userEmail = email,
+                            subjectId = subjectId,
+                            senderRole = "teacher",
+                            text = reply,
+                            isUnread = false,
+                            createdAt = nowTeacher
+                        )
+                    )
+                    cloudTeacherSaveListener?.invoke("tm_$nowTeacher", subjectId, "teacher", reply, nowTeacher)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val fallback = if (isWithinHours) {
+                    "Disculpa, ara mateix no puc respondre per un problema de connexió. Torna-ho a provar en uns segons."
+                } else {
+                    "Hola. Ara mateix soc fora del meu horari d'atenció ($officeHoursLabel). Reviso el teu dubte de seguida que sigui dins la franja."
+                }
+                val nowTeacher = System.currentTimeMillis()
+                repo.insertTeacherMessage(
+                    TeacherMessageEntity(
+                        userEmail = email,
+                        subjectId = subjectId,
+                        senderRole = "teacher",
+                        text = fallback,
+                        isUnread = false,
+                        createdAt = nowTeacher
+                    )
+                )
+            } finally {
+                _typingTeacherSubjectIds.value = _typingTeacherSubjectIds.value - subjectId
+            }
         }
     }
 
@@ -1127,7 +1919,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repo.markSubjectMessagesRead(email, subjectId) }
     }
 
-    // QUIZZES
+    // QUIZZES (Strict scoring: +40 perfect, +20 pass >=50%, -20 fail <50%)
     fun startSubjectQuiz(subjectId: String) {
         val subject = EducationCatalog.subjectById(subjectId) ?: return
         _activeQuiz.value = ActiveQuizSession(
@@ -1139,17 +1931,18 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun generateAndStartAiQuiz(subjectId: String, selectedNotes: List<NoteDocumentEntity>, onReady: () -> Unit) {
-        val subject = EducationCatalog.subjectById(subjectId) ?: return
+        val subject = EducationCatalog.subjectById(subjectId)
+        val subjName = subject?.name ?: subjectDisplayName(subjectId)
         viewModelScope.launch {
             _isGeneratingAiQuiz.value = true
             try {
                 val sources = buildAiSources(selectedNotes.filter { it.isAiReadable })
-                val topicLabel = selectedNotes.firstOrNull()?.topicName?.ifBlank { subject.name }
-                    ?: subject.topics.firstOrNull()?.title
-                    ?: subject.name
+                val topicLabel = selectedNotes.firstOrNull()?.topicName?.ifBlank { subjName }
+                    ?: subject?.topics?.firstOrNull()?.title
+                    ?: subjName
                 val activeLangName = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
                 val questions = PiuAiService.generateQuizQuestions(
-                    subjectName = subject.name,
+                    subjectName = subjName,
                     topicName = topicLabel,
                     sources = sources,
                     languageName = activeLangName
@@ -1164,11 +1957,11 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     if (!isAppInForeground || !isAiStudioVisible) {
                         PiuNotificationHelper.showAiQuizReadyNotification(
                             context = getApplication(),
-                            subjectName = subject.name,
+                            subjectName = subjName,
                             topicTitle = topicLabel
                         )
                         if (isAppInForeground) {
-                            _toastMessage.value = "El test IA de ${subject.name} ja està preparat!"
+                            _toastMessage.value = "El test IA de $subjName ja està preparat!"
                         }
                     } else {
                         onReady()
@@ -1251,16 +2044,19 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     weakConceptsCsv = weak.distinct().joinToString("|")
                 )
             )
-            val bonus = 15 + session.score * 5
-            awardPointsAndActivity(bonus)
+            val delta = MascotCatalog.quizPointsDelta(session.score, session.questions.size)
+            applyStrictPointsDelta(delta, markStudyDayCompleted = false)
+            val label = if (delta >= 0) "+$delta punts" else "$delta punts"
+            _toastMessage.value = "Test completat (${session.score}/${session.questions.size}) · $label"
         }
     }
 
-    // AI STUDY ASSISTANT
+    // AI STUDY ASSISTANT (with mascot quirk; NO unearned chat points)
     fun selectAiSubject(subjectId: String) {
         _aiSelectedSubjectId.value = subjectId
-        val firstTopic = EducationCatalog.subjectById(subjectId)?.topics?.firstOrNull()?.title ?: "General"
-        _aiSelectedTopic.value = firstTopic
+        val builtInTopic = EducationCatalog.subjectById(subjectId)?.topics?.firstOrNull()?.title
+        val customTopic = customSubjects.value.firstOrNull { it.subjectId == subjectId }?.topicsList?.firstOrNull()
+        _aiSelectedTopic.value = builtInTopic ?: customTopic ?: "General"
     }
 
     fun setAiTopic(topic: String) {
@@ -1370,10 +2166,11 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
         if (trimmed.isBlank()) return
         if (_aiState.value is AiUiState.Loading || _aiState.value is AiUiState.Streaming) return
 
-        val subject = EducationCatalog.subjectById(_aiSelectedSubjectId.value)
-        val subjectIdSafe = subject?.id ?: "math"
+        val subjId = _aiSelectedSubjectId.value.ifBlank { "math" }
+        val subjectNameSafe = subjectDisplayName(subjId)
         val topicSafe = _aiSelectedTopic.value.trim().ifBlank { "General" }
         val activeLangName = AppLanguage.fromCode(settings.value.languageCode).aiLanguageName
+        val mascotQuirk = MascotCatalog.byIdOrNull(settings.value.selectedMascotId)?.aiPromptQuirk
         val selectedNotes = notes.value.filter { it.id in _aiSelectedNoteIds.value }
         val readableNotes = selectedNotes.filter { it.isAiReadable }
         val sourceLabel = when {
@@ -1404,7 +2201,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 convTitle = convTitle,
                 role = "user",
                 content = trimmed,
-                subjectId = subjectIdSafe,
+                subjectId = subjId,
                 topicName = topicSafe,
                 sourceDocName = sourceLabel,
                 usedDeepThinking = deepMode
@@ -1412,12 +2209,11 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
             if (_activeConversationId.value == convId) {
                 _aiState.value = AiUiState.Loading
             }
-            val subjectNameSafe = subject?.name ?: "Estudi IA"
             try {
                 if (demoFallbackAllowed) {
                     val demoReply = PiuAiService.buildQuotaDemoFallback(
                         question = trimmed,
-                        subjectName = subject?.name,
+                        subjectName = subjectNameSafe,
                         sources = selectedNotes.map { it.fileName }
                     )
                     persistAiMessage(
@@ -1426,7 +2222,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                         convTitle = convTitle,
                         role = "assistant",
                         content = demoReply,
-                        subjectId = subjectIdSafe,
+                        subjectId = subjId,
                         topicName = topicSafe,
                         sourceDocName = sourceLabel,
                         usedDeepThinking = false
@@ -1443,20 +2239,19 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                             previewText = demoReply
                         )
                     }
-                    _toastMessage.value = "Límit simulat del pla ${activePlan.name} assolit (${activePlan.simulatedAiDailyLimit}/dia). S'ha mostrat una demostració local."
                     return@launch
                 }
 
                 val sources = buildAiSources(readableNotes)
-
                 val reply = PiuAiService.streamStudyAnswer(
                     question = trimmed,
-                    subjectName = subject?.name,
+                    subjectName = subjectNameSafe,
                     topicName = topicSafe,
                     sources = sources,
                     deepThinking = deepMode,
                     historyPairs = currentHistory,
                     languageName = activeLangName,
+                    mascotQuirk = mascotQuirk,
                     onChunk = { partial ->
                         if (_activeConversationId.value == convId) {
                             _aiState.value = AiUiState.Streaming(partial, deepMode)
@@ -1471,7 +2266,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                         convTitle = convTitle,
                         role = "assistant",
                         content = reply,
-                        subjectId = subjectIdSafe,
+                        subjectId = subjId,
                         topicName = topicSafe,
                         sourceDocName = sourceLabel,
                         usedDeepThinking = deepMode
@@ -1492,16 +2287,14 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                             _toastMessage.value = "Estudi IA ha acabat la resposta de $subjectNameSafe!"
                         }
                     }
-                    awardPointsAndActivity(5)
                 } else {
                     if (_activeConversationId.value == convId) {
                         _aiState.value = AiUiState.Error("L'assistent ha retornat una resposta buida. Torna-ho a provar.")
                     }
                 }
             } catch (e: TimeoutCancellationException) {
-                Log.e("PiuApuntsVM", "AI request timed out", e)
                 if (_activeConversationId.value == convId) {
-                    _aiState.value = AiUiState.Error("La resposta ha trigat massa. Torna-ho a intentar o desactiva el pensament profund.")
+                    _aiState.value = AiUiState.Error("La resposta ha trigat massa. Torna-ho a intentar.")
                 }
                 if (!isAppInForeground || !isAiStudioVisible || _activeConversationId.value != convId) {
                     PiuNotificationHelper.showAiResponseReadyNotification(
@@ -1519,7 +2312,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                 if (PiuAiService.isQuotaError(e)) {
                     val demoReply = PiuAiService.buildQuotaDemoFallback(
                         question = trimmed,
-                        subjectName = subject?.name,
+                        subjectName = subjectNameSafe,
                         sources = selectedNotes.map { it.fileName }
                     )
                     persistAiMessage(
@@ -1528,7 +2321,7 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                         convTitle = convTitle,
                         role = "assistant",
                         content = demoReply,
-                        subjectId = subjectIdSafe,
+                        subjectId = subjId,
                         topicName = topicSafe,
                         sourceDocName = sourceLabel,
                         usedDeepThinking = false
@@ -1536,16 +2329,6 @@ class PiuApuntsViewModel(application: Application) : AndroidViewModel(applicatio
                     if (_activeConversationId.value == convId) {
                         _aiState.value = AiUiState.Success(demoReply, false)
                     }
-                    if (!isAppInForeground || !isAiStudioVisible || _activeConversationId.value != convId) {
-                        PiuNotificationHelper.showAiResponseReadyNotification(
-                            context = getApplication(),
-                            conversationId = convId,
-                            conversationTitle = convTitle,
-                            subjectName = subjectNameSafe,
-                            previewText = demoReply
-                        )
-                    }
-                    _toastMessage.value = "Quota gratuïta superada: no s'ha activat cap model de pagament. Mostrant demostració local."
                 } else {
                     if (_activeConversationId.value == convId) {
                         _aiState.value = AiUiState.Error(

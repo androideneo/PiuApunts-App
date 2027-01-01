@@ -38,6 +38,11 @@ service cloud.firestore {
              list[0] != list[1];
     }
 
+    function isValidChallengeMembers(list) {
+      return list is list && list.size() >= 2 && list.size() <= 12 &&
+             list[0] is string && list[0].size() >= 1 && list[0].size() <= 128;
+    }
+
     // 3. Entity validators
     function isValidUserAccount(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
@@ -52,7 +57,15 @@ service cloud.firestore {
              (!('schoolLocation' in data) || (data.schoolLocation is string && data.schoolLocation.size() <= 200)) &&
              (!('languageCode' in data) || (data.languageCode is string && data.languageCode.size() <= 10)) &&
              (!('lastActiveDateKey' in data) || (data.lastActiveDateKey is string && data.lastActiveDateKey.size() <= 20)) &&
-             (!('selectedSubjectsCsv' in data) || (data.selectedSubjectsCsv is string && data.selectedSubjectsCsv.size() <= 1000)) &&
+             (!('selectedSubjectsCsv' in data) || (data.selectedSubjectsCsv is string && data.selectedSubjectsCsv.size() <= 2000)) &&
+             (!('hiddenSubjectIdsCsv' in data) || (data.hiddenSubjectIdsCsv is string && data.hiddenSubjectIdsCsv.size() <= 1000)) &&
+             (!('dailyStudyMinutes' in data) || (data.dailyStudyMinutes is int && data.dailyStudyMinutes >= 5 && data.dailyStudyMinutes <= 360)) &&
+             (!('completedStudyDatesCsv' in data) || (data.completedStudyDatesCsv is string && data.completedStudyDatesCsv.size() <= 8000)) &&
+             (!('streakFreezers' in data) || (data.streakFreezers is int && data.streakFreezers >= 0 && data.streakFreezers <= 99)) &&
+             (!('unlockedMascotIdsCsv' in data) || (data.unlockedMascotIdsCsv is string && data.unlockedMascotIdsCsv.size() <= 500)) &&
+             (!('equippedMascotId' in data) || (data.equippedMascotId is string && data.equippedMascotId.size() <= 40)) &&
+             (!('purchasedColorHexesCsv' in data) || (data.purchasedColorHexesCsv is string && data.purchasedColorHexesCsv.size() <= 2000)) &&
+             (!('mascotBlendHex' in data) || (data.mascotBlendHex is string && data.mascotBlendHex.size() <= 12)) &&
              data.points is int && data.points >= 0 && data.points <= 1000000 &&
              data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
              data.completedActivitiesToday is int && data.completedActivitiesToday >= 0 && data.completedActivitiesToday <= 500 &&
@@ -71,6 +84,66 @@ service cloud.firestore {
              data.content is string && data.content.size() >= 1 && data.content.size() <= 16000 &&
              (!('sourceDocName' in data) || (data.sourceDocName is string && data.sourceDocName.size() <= 200)) &&
              data.usedDeepThinking is bool &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCloudNote(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.topicName is string && data.topicName.size() >= 1 && data.topicName.size() <= 120 &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+             data.fileType is string && data.fileType.size() >= 1 && data.fileType.size() <= 20 &&
+             data.extractedText is string && data.extractedText.size() <= 20000 &&
+             data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 50000000 &&
+             data.isBookmarked is bool &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyArtifact(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.topicName is string && data.topicName.size() >= 1 && data.topicName.size() <= 120 &&
+             data.artifactType in ['FLASHCARDS', 'OUTLINE', 'CONCEPT_MAP'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.contentJson is string && data.contentJson.size() >= 2 && data.contentJson.size() <= 32000 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomSubject(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 24 &&
+             data.colorHex is string && data.colorHex.size() <= 12 &&
+             data.topicsCsv is string && data.topicsCsv.size() <= 2000 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudTask(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.dueDateMillis is int && data.dueDateMillis >= 0 &&
+             data.priority is string && data.priority.size() <= 32 &&
+             data.status is string && data.status.size() <= 32 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudCalendarEvent(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.description is string && data.description.size() <= 2000 &&
+             data.eventType is string && data.eventType.size() <= 32 &&
+             data.dateMillis is int && data.dateMillis >= 0 &&
+             data.timeLabel is string && data.timeLabel.size() <= 20 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTeacherMessage(data) {
+      return data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
+             data.senderRole in ['student', 'teacher'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
              data.createdAtMs is int && data.createdAtMs >= 0 &&
              isValidTimestamp(data.createdAt);
     }
@@ -139,12 +212,13 @@ service cloud.firestore {
              data.opponentId is string && data.opponentId.size() >= 1 && data.opponentId.size() <= 128 &&
              data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 120 &&
              data.creatorId != data.opponentId &&
-             isValidPair(data.memberUids) &&
-             data.creatorId in data.memberUids && data.opponentId in data.memberUids &&
-             data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 40 &&
+             isValidChallengeMembers(data.memberUids) &&
+             data.creatorId in data.memberUids &&
+             data.subjectId is string && data.subjectId.size() >= 1 && data.subjectId.size() <= 64 &&
              data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 160 &&
              (!('challengeDateKey' in data) || (data.challengeDateKey is string && data.challengeDateKey.size() <= 20)) &&
              (!('isOpenInvite' in data) || (data.isOpenInvite is bool)) &&
+             (!('participantStates' in data) || (data.participantStates is map && data.participantStates.size() <= 12)) &&
              data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 10 &&
              data.questions[0] is map &&
              data.status in ['pending', 'active', 'finished', 'declined'] &&
@@ -193,7 +267,15 @@ service cloud.firestore {
                        request.auth.uid == userId &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'email', 'firstName', 'lastName', 'displayName', 'level', 'school',
+                         'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey',
+                         'selectedSubjectsCsv', 'hiddenSubjectIdsCsv', 'dailyStudyMinutes',
+                         'completedStudyDatesCsv', 'streakFreezers', 'unlockedMascotIdsCsv',
+                         'equippedMascotId', 'purchasedColorHexesCsv', 'mascotBlendHex',
+                         'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget',
+                         'weeklyActivityCsv', 'createdAt', 'updatedAt'
+                       ]) &&
                        isValidUserAccount(incoming());
       allow update: if isSignedIn() &&
                        isValidId(userId) &&
@@ -201,7 +283,15 @@ service cloud.firestore {
                        isValidUserAccount(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['firstName', 'lastName', 'displayName', 'level', 'school', 'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey', 'selectedSubjectsCsv', 'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget', 'weeklyActivityCsv', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'firstName', 'lastName', 'displayName', 'level', 'school',
+                         'municipality', 'comarca', 'schoolLocation', 'languageCode', 'lastActiveDateKey',
+                         'selectedSubjectsCsv', 'hiddenSubjectIdsCsv', 'dailyStudyMinutes',
+                         'completedStudyDatesCsv', 'streakFreezers', 'unlockedMascotIdsCsv',
+                         'equippedMascotId', 'purchasedColorHexesCsv', 'mascotBlendHex',
+                         'points', 'streakDays', 'completedActivitiesToday', 'dailyGoalTarget',
+                         'weeklyActivityCsv', 'updatedAt'
+                       ]);
       allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
 
       match /aiMessages/{messageId} {
@@ -216,9 +306,82 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(userId) && isValidId(messageId) && request.auth.uid == userId;
       }
+
+      match /notes/{noteId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(noteId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().keys().hasAll(['subjectId', 'topicName', 'fileName', 'fileType', 'extractedText', 'sizeBytes', 'isBookmarked', 'createdAtMs', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['subjectId', 'topicName', 'fileName', 'fileType', 'extractedText', 'sizeBytes', 'isBookmarked', 'createdAtMs', 'updatedAt']) &&
+                                 isValidCloudNote(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(noteId) && request.auth.uid == userId;
+      }
+
+      match /studyArtifacts/{artifactId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(artifactId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().keys().hasAll(['subjectId', 'topicName', 'artifactType', 'title', 'contentJson', 'updatedAtMs', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['subjectId', 'topicName', 'artifactType', 'title', 'contentJson', 'updatedAtMs', 'updatedAt']) &&
+                                 isValidStudyArtifact(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(artifactId) && request.auth.uid == userId;
+      }
+
+      match /customSubjects/{subjectId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(subjectId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().keys().hasAll(['subjectId', 'name', 'shortName', 'colorHex', 'topicsCsv', 'createdAtMs', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['subjectId', 'name', 'shortName', 'colorHex', 'topicsCsv', 'createdAtMs', 'updatedAt']) &&
+                                 isValidCustomSubject(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(subjectId) && request.auth.uid == userId;
+      }
+
+      match /tasks/{taskId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(taskId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().keys().hasAll(['subjectId', 'title', 'description', 'dueDateMillis', 'priority', 'status', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['subjectId', 'title', 'description', 'dueDateMillis', 'priority', 'status', 'updatedAt']) &&
+                                 isValidCloudTask(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(taskId) && request.auth.uid == userId;
+      }
+
+      match /calendarEvents/{eventId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() &&
+                                 isValidId(userId) &&
+                                 isValidId(eventId) &&
+                                 request.auth.uid == userId &&
+                                 incoming().keys().hasAll(['subjectId', 'title', 'description', 'eventType', 'dateMillis', 'timeLabel', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['subjectId', 'title', 'description', 'eventType', 'dateMillis', 'timeLabel', 'updatedAt']) &&
+                                 isValidCloudCalendarEvent(incoming());
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(eventId) && request.auth.uid == userId;
+      }
+
+      match /teacherMessages/{messageId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(messageId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['subjectId', 'senderRole', 'text', 'createdAtMs', 'createdAt']) &&
+                         incoming().keys().hasOnly(['subjectId', 'senderRole', 'text', 'createdAtMs', 'createdAt']) &&
+                         isValidTeacherMessage(incoming());
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(messageId) && request.auth.uid == userId;
+      }
     }
 
-    // 5. Public classmate directory (NO PII — no email/birthDate/address)
+    // 5. Public classmate directory & leaderboard (NO PII — no email/birthDate/address)
     match /publicProfiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
       allow list: if isSignedIn();
@@ -311,7 +474,7 @@ service cloud.firestore {
       }
     }
 
-    // 8. Real-time multiplayer classmate challenges (supports direct & open shareable invite links)
+    // 8. Real-time multiplayer classmate challenges (supports 2..12 players, direct & open shareable invite links)
     match /challenges/{challengeId} {
       allow get: if isSignedIn() && isValidId(challengeId) &&
                     (request.auth.uid in existing().memberUids || (('isOpenInvite' in existing()) && existing().isOpenInvite == true));
@@ -327,7 +490,7 @@ service cloud.firestore {
                        incoming().opponentCorrect == 0 &&
                        incoming().opponentFinished == false &&
                        incoming().keys().hasAll(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'challengeDateKey', 'isOpenInvite', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['creatorId', 'creatorName', 'opponentId', 'opponentName', 'memberUids', 'subjectId', 'topicTitle', 'challengeDateKey', 'isOpenInvite', 'participantStates', 'questions', 'status', 'creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'createdAt', 'updatedAt']) &&
                        isValidChallenge(incoming());
       allow update: if isSignedIn() &&
                        isValidId(challengeId) &&
@@ -339,27 +502,27 @@ service cloud.firestore {
                        incoming().questions == existing().questions &&
                        incoming().createdAt == existing().createdAt &&
                        (
-                         // Action: Claim open invite link slot as opponent
+                         // Action: Join open invite link (2nd player or Nth player up to 12)
                          (('isOpenInvite' in existing()) &&
                           existing().isOpenInvite == true &&
-                          existing().opponentId == 'open' &&
                           request.auth.uid != existing().creatorId &&
-                          incoming().opponentId == request.auth.uid &&
+                          !(request.auth.uid in existing().memberUids) &&
                           request.auth.uid in incoming().memberUids &&
-                          existing().creatorId in incoming().memberUids &&
+                          incoming().memberUids.hasAll(existing().memberUids.removeAll(['open'])) &&
+                          incoming().memberUids.size() <= 12 &&
                           incoming().status == 'active' &&
                           incoming().creatorCompleted == existing().creatorCompleted &&
                           incoming().creatorCorrect == existing().creatorCorrect &&
                           incoming().creatorTimeSec == existing().creatorTimeSec &&
                           incoming().creatorFinished == existing().creatorFinished &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['opponentId', 'opponentName', 'memberUids', 'status', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['opponentId', 'opponentName', 'memberUids', 'participantStates', 'status', 'updatedAt'])) ||
                          // Action: Opponent accepts or declines pending invite
                          (incoming().opponentId == existing().opponentId &&
                           incoming().memberUids == existing().memberUids &&
                           request.auth.uid == existing().opponentId &&
                           existing().status == 'pending' &&
                           incoming().status in ['active', 'declined'] &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'participantStates', 'updatedAt'])) ||
                          // Action: Creator updates own progress
                          (incoming().opponentId == existing().opponentId &&
                           incoming().memberUids == existing().memberUids &&
@@ -369,17 +532,18 @@ service cloud.firestore {
                           incoming().opponentCorrect == existing().opponentCorrect &&
                           incoming().opponentTimeSec == existing().opponentTimeSec &&
                           incoming().opponentFinished == existing().opponentFinished &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'status', 'updatedAt'])) ||
-                         // Action: Opponent updates own progress
+                          incoming().diff(existing()).affectedKeys().hasOnly(['creatorCompleted', 'creatorCorrect', 'creatorTimeSec', 'creatorFinished', 'participantStates', 'status', 'updatedAt'])) ||
+                         // Action: Any joined participant (opponent) updates own progress
                          (incoming().opponentId == existing().opponentId &&
                           incoming().memberUids == existing().memberUids &&
-                          request.auth.uid == existing().opponentId &&
+                          request.auth.uid in existing().memberUids &&
+                          request.auth.uid != existing().creatorId &&
                           existing().status in ['pending', 'active'] &&
                           incoming().creatorCompleted == existing().creatorCompleted &&
                           incoming().creatorCorrect == existing().creatorCorrect &&
                           incoming().creatorTimeSec == existing().creatorTimeSec &&
                           incoming().creatorFinished == existing().creatorFinished &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'status', 'updatedAt']))
+                          incoming().diff(existing()).affectedKeys().hasOnly(['opponentCompleted', 'opponentCorrect', 'opponentTimeSec', 'opponentFinished', 'participantStates', 'status', 'updatedAt']))
                        );
       allow delete: if isSignedIn() &&
                        isValidId(challengeId) &&

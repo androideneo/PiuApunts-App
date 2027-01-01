@@ -78,13 +78,15 @@ fun HomeworkCalendarWidgetCard(
     events: List<CalendarEventEntity>,
     onOpenCalendar: () -> Unit,
     onToggleTask: (TaskEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    completedStudyDates: Set<String> = emptySet()
 ) {
     val extras = LocalPiuExtras.current
     var selectedDayOffset by remember { mutableIntStateOf(0) }
     val baseCal = remember { Calendar.getInstance() }
     val dayShortFmt = remember { SimpleDateFormat("EE", Locale.forLanguageTag("ca-ES")) }
     val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.forLanguageTag("ca-ES")) }
+    val dateKeyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
 
     val selectedCal = remember(selectedDayOffset) {
         (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, selectedDayOffset) }
@@ -117,6 +119,7 @@ fun HomeworkCalendarWidgetCard(
                 val hasExam = events.any { it.type == "Examen" && sameCalendarDay(it.dateMillis, c) }
                 val hasTask = tasks.any { it.status != "Completada" && sameCalendarDay(it.dueDateMillis, c) } ||
                     events.any { it.type == "Entrega" && sameCalendarDay(it.dateMillis, c) }
+                val hasStudyFire = dateKeyFmt.format(c.time) in completedStudyDates
                 val selected = offset == selectedDayOffset
 
                 Surface(
@@ -148,14 +151,25 @@ fun HomeworkCalendarWidgetCard(
                             color = if (selected) extras.onYellowSoft else MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (hasStudyFire) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = "Ratxa completada",
+                                    tint = Color(0xFFFF6D00),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                             if (hasExam) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(PiuCoral))
                             }
                             if (hasTask) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(PiuInfo))
                             }
-                            if (!hasExam && !hasTask) {
+                            if (!hasStudyFire && !hasExam && !hasTask) {
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(Color.Transparent))
                             }
                         }

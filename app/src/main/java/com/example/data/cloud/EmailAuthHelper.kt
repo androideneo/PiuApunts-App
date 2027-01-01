@@ -1,6 +1,7 @@
 package com.example.data.cloud
 
 import android.util.Log
+import com.example.data.model.AllowedAccounts
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.EmailAuthProvider
@@ -63,7 +64,7 @@ private fun mapFirebaseEmailError(error: Throwable, isRegister: Boolean = false)
         val code = error.errorCode
         val msg = when (code) {
             "ERROR_OPERATION_NOT_ALLOWED" ->
-                "L'accés amb correu i contrasenya encara no està activat al projecte de Firebase (gen-lang-client-0559161837). Activa «Email/Password» a Firebase Console → Authentication → Sign-in method."
+                "L'accés amb correu i contrasenya encara no està activat al projecte de Firebase. Activa «Email/Password» a Firebase Console."
             "ERROR_TOO_MANY_REQUESTS" ->
                 "Massa intents seguits. Espera uns minuts abans de tornar-ho a provar."
             "ERROR_USER_DISABLED" ->
@@ -101,6 +102,63 @@ suspend fun signInWithCloudEmail(email: String, password: String): Result<String
         val mapped = mapFirebaseEmailError(e, isRegister = false)
         Log.w(EMAIL_AUTH_TAG, "Email sign-in failed: ${mapped.errorCode}")
         Result.failure(mapped)
+    }
+}
+
+/**
+ * For @savi.cat institutional accounts (which cannot verify via institute inbox):
+ * validates the authorized password against SHA-256 and signs in or auto-provisions
+ * the isolated Firebase Auth UID on first access.
+ */
+suspend fun signInOrProvisionSchoolAccount(email: String, password: String): Result<String> {
+    val cleanEmail = email.trim().lowercase()
+    if (!AllowedAccounts.isAuthorized(cleanEmail)) {
+        return signInWithCloudEmail(cleanEmail, password)
+    }
+    if (!AllowedAccounts.matchesSchoolPassword(password)) {
+        return Result.failure(
+            CloudEmailAuthException(
+                "INVALID_SCHOOL_PASS",
+                "Contrasenya incorrecta per al compte d'institut @savi.cat."
+            )
+        )
+    }
+    val signInAttempt = try {
+        val res = Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+        val uid = res.user?.uid
+        if (uid != null) return Result.success(uid)
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: FirebaseAuthInvalidUserException) {
+        null
+    } catch (e: FirebaseAuthInvalidCredentialsException) {
+        // Newer Firebase Auth enumerates protection may return INVALID_LOGIN_CREDENTIALS on non-existent users.
+        // Safely try creating once; if already exists with a user-changed password, collision error clarifies it.
+        null
+    } catch (e: Exception) {
+        return Result.failure(mapFirebaseEmailError(e, isRegister = false))
+    }
+
+    if (signInAttempt != null) return Result.success(signInAttempt)
+
+    return try {
+        val created = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+        val uid = created.user?.uid
+            ?: return Result.failure(CloudEmailAuthException("NO_UID", "No s'ha pogut crear la sessió de Firebase."))
+        Result.success(uid)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: FirebaseAuthUserCollisionException) {
+        Result.failure(
+            CloudEmailAuthException(
+                "ERROR_WRONG_PASSWORD",
+                "La contrasenya d'aquest compte @savi.cat no coincideix.",
+                e
+            )
+        )
+    } catch (e: Exception) {
+        Result.failure(mapFirebaseEmailError(e, isRegister = true))
     }
 }
 

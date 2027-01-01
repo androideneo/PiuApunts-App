@@ -286,3 +286,48 @@ val Icons.Rounded.Widgets: ImageVector
 private var _piu_WorkspacePremium: ImageVector? = null
 val Icons.Rounded.WorkspacePremium: ImageVector
     get() = _piu_WorkspacePremium ?: piuVec("Rounded.WorkspacePremium", autoMirror = false, evenOdd = false, "M10.92,12.75L12,11.93l1.07,0.81c0.39,0.29,0.92,-0.08,0.78,-0.55l-0.42,-1.36l1.2,-0.95C15,9.6,14.79,9,14.31,9h-1.4l-0.43,-1.34c-0.15,-0.46,-0.8,-0.46,-0.95,0L11.09,9H9.68C9.21,9,9,9.6,9.37,9.89l1.19,0.95l-0.42,1.36C10,12.67,10.53,13.04,10.92,12.75ZM6,21.61c0,0.68,0.67,1.16,1.32,0.95L12,21l4.68,1.56C17.33,22.78,18,22.3,18,21.61v-6.33c1.24,-1.41,2,-3.25,2,-5.28c0,-4.42,-3.58,-8,-8,-8s-8,3.58,-8,8c0,2.03,0.76,3.87,2,5.28V21.61ZM12,4c3.31,0,6,2.69,6,6s-2.69,6,-6,6s-6,-2.69,-6,-6S8.69,4,12,4Z").also { _piu_WorkspacePremium = it }
+
+private var _piu_PlayArrow: ImageVector? = null
+val Icons.Rounded.PlayArrow: ImageVector
+    get() = _piu_PlayArrow ?: piuVec("Rounded.PlayArrow", autoMirror = false, evenOdd = false, "M8,6.82v10.36c0,0.79,0.87,1.27,1.54,0.84l8.14,-5.18c0.62,-0.39,0.62,-1.29,0,-1.69L9.54,5.98C8.87,5.55,8,6.03,8,6.82Z").also { _piu_PlayArrow = it }
+
+private var _piu_Stop: ImageVector? = null
+val Icons.Rounded.Stop: ImageVector
+    get() = _piu_Stop ?: piuVec("Rounded.Stop", autoMirror = false, evenOdd = false, "M8,6h8c1.1,0,2,0.9,2,2v8c0,1.1,-0.9,2,-2,2H8c-1.1,0,-2,-0.9,-2,-2V8C6,6.9,6.9,6,8,6Z").also { _piu_Stop = it }
+
+private var _piu_NotificationsOff: ImageVector? = null
+val Icons.Rounded.NotificationsOff: ImageVector
+    get() = _piu_NotificationsOff ?: piuVec("Rounded.NotificationsOff", autoMirror = false, evenOdd = false, "M12,22c1.1,0,2,-0.9,2,-2h-4C10,21.1,10.89,22,12,22ZM18,14.68V11c0,-3.08,-1.64,-5.64,-4.5,-6.32V4c0,-0.83,-0.67,-1.5,-1.5,-1.5S10.5,3.17,10.5,4v0.68c-0.24,0.06,-0.47,0.15,-0.69,0.23L18,14.68ZM5.41,3.35L4,4.76l2.81,2.81C6.29,8.57,6,9.74,6,11v5l-1.29,1.29C4.08,17.92,4.52,19,5.41,19h11.83l2,2l1.41,-1.41L5.41,3.35Z").also { _piu_NotificationsOff = it }
+
+private var _piu_Leaderboard: ImageVector? = null
+val Icons.Rounded.Leaderboard: ImageVector
+    get() = _piu_Leaderboard ?: piuVec("Rounded.Leaderboard", autoMirror = false, evenOdd = false, "M6.5,21H3c-0.55,0,-1,-0.45,-1,-1V10c0,-0.55,0.45,-1,1,-1h3.5c0.55,0,1,0.45,1,1v10C7.5,20.55,7.05,21,6.5,21ZM13.75,3h-3.5c-0.55,0,-1,0.45,-1,1v16c0,0.55,0.45,1,1,1h3.5c0.55,0,1,-0.45,1,-1V4C14.75,3.45,14.3,3,13.75,3ZM21,11h-3.5c-0.55,0,-1,0.45,-1,1v8c0,0.55,0.45,1,1,1H21c0.55,0,1,-0.45,1,-1v-8C22,11.45,21.55,11,21,11Z").also { _piu_Leaderboard = it }
+
+private var _piu_Hub: ImageVector? = null
+val Icons.Rounded.Hub: ImageVector
+    get() = _piu_Hub ?: piuVec("Rounded.Hub", autoMirror = false, evenOdd = false, "M8.4,13.4c1.38,0,2.5,-1.12,2.5,-2.5c0,-0.41,-0.1,-0.79,-0.28,-1.13l2.68,-2.68c0.34,0.18,0.72,0.28,1.13,0.28c1.38,0,2.5,-1.12,2.5,-2.5S15.81,2.37,14.43,2.37S11.93,3.49,11.93,4.87c0,0.41,0.1,0.79,0.28,1.13L9.53,8.68C9.19,8.5,8.81,8.4,8.4,8.4c-1.38,0,-2.5,1.12,-2.5,2.5c0,0.18,0.02,0.36,0.06,0.53l-1.5,0.75C4.12,11.88,3.7,11.7,3.24,11.7c-1.1,0,-2,0.9,-2,2s0.9,2,2,2c0.63,0,1.19,-0.29,1.56,-0.75l1.64,-0.82C6.87,14.88,7.59,13.4,8.4,13.4ZM17,14c-1.38,0,-2.5,1.12,-2.5,2.5c0,0.39,0.09,0.75,0.25,1.08l-3.09,-1.72C11.74,15.58,11.8,15.3,11.8,15c0,-1.1,-0.9,-2,-2,-2s-2,0.9,-2,2s0.9,2,2,2c0.53,0,1.01,-0.21,1.37,-0.55l3.33,1.85C14.51,18.6,14.5,18.8,14.5,19c0,1.38,1.12,2.5,2.5,2.5s2.5,-1.12,2.5,-2.5S18.38,14,17,14Z").also { _piu_Hub = it }
+
+private var _piu_ArrowUpward: ImageVector? = null
+val Icons.Rounded.ArrowUpward: ImageVector
+    get() = _piu_ArrowUpward ?: piuVec("Rounded.ArrowUpward", autoMirror = false, evenOdd = false, "M13,19V7.83l4.88,4.88c0.39,0.39,1.03,0.39,1.42,0c0.39,-0.39,0.39,-1.02,0,-1.41l-6.59,-6.59c-0.39,-0.39,-1.02,-0.39,-1.41,0l-6.6,6.58c-0.39,0.39,-0.39,1.02,0,1.41c0.39,0.39,1.02,0.39,1.41,0L11,7.83V19c0,0.55,0.45,1,1,1S13,19.55,13,19Z").also { _piu_ArrowUpward = it }
+
+private var _piu_ArrowDownward: ImageVector? = null
+val Icons.Rounded.ArrowDownward: ImageVector
+    get() = _piu_ArrowDownward ?: piuVec("Rounded.ArrowDownward", autoMirror = false, evenOdd = false, "M11,5v11.17l-4.88,-4.88c-0.39,-0.39,-1.03,-0.39,-1.42,0c-0.39,0.39,-0.39,1.02,0,1.41l6.59,6.59c0.39,0.39,1.02,0.39,1.41,0l6.59,-6.59c0.39,-0.39,0.39,-1.02,0,-1.41c-0.39,-0.39,-1.02,-0.39,-1.41,0L13,16.17V5c0,-0.55,-0.45,-1,-1,-1S11,4.45,11,5Z").also { _piu_ArrowDownward = it }
+
+private var _piu_Autorenew: ImageVector? = null
+val Icons.Rounded.Autorenew: ImageVector
+    get() = _piu_Autorenew ?: piuVec("Rounded.Autorenew", autoMirror = false, evenOdd = false, "M12,6v1.79c0,0.45,0.54,0.67,0.85,0.35l2.79,-2.79c0.2,-0.2,0.2,-0.51,0,-0.71l-2.79,-2.79C12.54,1.54,12,1.76,12,2.21V4c-4.42,0,-8,3.58,-8,8c0,1.04,0.2,2.04,0.57,2.95c0.27,0.67,1.13,0.85,1.64,0.34c0.27,-0.27,0.38,-0.68,0.23,-1.04C6.15,13.56,6,12.79,6,12C6,8.69,8.69,6,12,6ZM17.79,8.71c-0.27,0.27,-0.38,0.69,-0.23,1.04C17.84,10.45,18,11.21,18,12c0,3.31,-2.69,6,-6,6v-1.79c0,-0.45,-0.54,-0.67,-0.85,-0.35l-2.79,2.79c-0.2,0.2,-0.2,0.51,0,0.71l2.79,2.79c0.31,0.31,0.85,0.09,0.85,-0.36V20c4.42,0,8,-3.58,8,-8c0,-1.04,-0.2,-2.04,-0.57,-2.95C19.16,8.38,18.3,8.2,17.79,8.71Z").also { _piu_Autorenew = it }
+
+private var _piu_FormatIndentIncrease: ImageVector? = null
+val Icons.Rounded.FormatIndentIncrease: ImageVector
+    get() = _piu_FormatIndentIncrease ?: piuVec("Rounded.FormatIndentIncrease", autoMirror = false, evenOdd = false, "M4,21h16c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1H4c-0.55,0,-1,0.45,-1,1S3.45,21,4,21ZM3,9.21v5.59c0,0.45,0.54,0.67,0.85,0.35l2.79,-2.79c0.2,-0.2,0.2,-0.51,0,-0.71L3.85,8.85C3.54,8.54,3,8.76,3,9.21ZM12,17h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,17,12,17ZM3,4c0,0.55,0.45,1,1,1h16c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1H4C3.45,3,3,3.45,3,4ZM12,9h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,9,12,9ZM12,13h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,13,12,13Z").also { _piu_FormatIndentIncrease = it }
+
+private var _piu_FormatIndentDecrease: ImageVector? = null
+val Icons.Rounded.FormatIndentDecrease: ImageVector
+    get() = _piu_FormatIndentDecrease ?: piuVec("Rounded.FormatIndentDecrease", autoMirror = false, evenOdd = false, "M12,17h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,17,12,17ZM3.35,12.35l2.79,2.79C6.46,15.46,7,15.24,7,14.79V9.21c0,-0.45,-0.54,-0.67,-0.85,-0.35l-2.79,2.79C3.16,11.84,3.16,12.16,3.35,12.35ZM4,21h16c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1H4c-0.55,0,-1,0.45,-1,1S3.45,21,4,21ZM3,4c0,0.55,0.45,1,1,1h16c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1H4C3.45,3,3,3.45,3,4ZM12,9h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,9,12,9ZM12,13h8c0.55,0,1,-0.45,1,-1s-0.45,-1,-1,-1h-8c-0.55,0,-1,0.45,-1,1S11.45,13,12,13Z").also { _piu_FormatIndentDecrease = it }
+
+private var _piu_AcUnit: ImageVector? = null
+val Icons.Rounded.AcUnit: ImageVector
+    get() = _piu_AcUnit ?: piuVec("Rounded.AcUnit", autoMirror = false, evenOdd = false, "M21,11h-3.17l2.54,-2.54c0.39,-0.39,0.39,-1.02,0,-1.41c-0.39,-0.39,-1.02,-0.39,-1.41,0L15,11h-2V9l3.95,-3.95c0.39,-0.39,0.39,-1.02,0,-1.41c-0.39,-0.39,-1.02,-0.39,-1.41,0L13,6.17V3c0,-0.55,-0.45,-1,-1,-1s-1,0.45,-1,1v3.17L8.46,3.64c-0.39,-0.39,-1.02,-0.39,-1.41,0c-0.39,0.39,-0.39,1.02,0,1.41L11,9v2H9L5.05,7.05c-0.39,-0.39,-1.02,-0.39,-1.41,0c-0.39,0.39,-0.39,1.02,0,1.41L6.17,11H3c-0.55,0,-1,0.45,-1,1s0.45,1,1,1h3.17l-2.54,2.54c-0.39,0.39,-0.39,1.02,0,1.41c0.39,0.39,1.02,0.39,1.41,0L9,13h2v2l-3.95,3.95c-0.39,0.39,-0.39,1.02,0,1.41c0.39,0.39,1.02,0.39,1.41,0L11,17.83V21c0,0.55,0.45,1,1,1s1,-0.45,1,-1v-3.17l2.54,2.54c0.39,0.39,1.02,0.39,1.41,0c0.39,-0.39,0.39,-1.02,0,-1.41L13,15v-2h2l3.95,3.95c0.39,0.39,1.02,0.39,1.41,0c0.39,-0.39,0.39,-1.02,0,-1.41L17.83,13H21c0.55,0,1,-0.45,1,-1S21.55,11,21,11Z").also { _piu_AcUnit = it }
+

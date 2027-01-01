@@ -115,6 +115,7 @@ import com.example.ui.screens.RegisterScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SocialHubScreen
 import com.example.ui.screens.SponsorsScreen
+import com.example.ui.screens.StudyToolsScreen
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.screens.SubjectsScreen
 import com.example.ui.screens.TasksScreen
@@ -122,6 +123,8 @@ import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalPiuExtras
 import com.example.ui.theme.PiuCoral
+import com.example.ui.theme.Stop
+import com.example.ui.theme.Timer
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -136,6 +139,11 @@ private data class MainTab(
 private sealed interface SubScreen {
     data class SubjectDetail(val subjectId: String) : SubScreen
     data object Notes : SubScreen
+    data class StudyTools(
+        val subjectId: String = "math",
+        val topicName: String = "General",
+        val tabIndex: Int = 0
+    ) : SubScreen
     data object Quiz : SubScreen
     data object Calendar : SubScreen
     data class Communication(val initialSubjectId: String? = null) : SubScreen
@@ -236,8 +244,9 @@ fun PiuApuntsApp(
     fun performFullLogout() {
         vm.setCloudProgressSyncListener(null)
         vm.setCloudLanguageSyncListener(null)
-        vm.setCloudMascotSyncListener(null)
+        vm.setCloudStudyAndMascotSyncListener(null)
         vm.setCloudAiSyncListeners(null, null)
+        vm.setCloudWorkspaceSyncListeners(null, null, null, null, null, null, null, null, null, null, null)
         if (Firebase.auth.currentUser != null) {
             signOutFromGoogle(credentialManager, scope) {
                 firebaseUid = null
@@ -285,6 +294,7 @@ fun PiuApuntsApp(
             val socialError by cloudVm.socialError.collectAsStateWithLifecycle()
             val socialToast by cloudVm.socialToast.collectAsStateWithLifecycle()
             val cloudAiMessages by cloudVm.cloudAiMessages.collectAsStateWithLifecycle()
+            val cloudWorkspace by cloudVm.cloudWorkspace.collectAsStateWithLifecycle()
 
             LaunchedEffect(socialToast) {
                 val msg = socialToast ?: return@LaunchedEffect
@@ -303,19 +313,35 @@ fun PiuApuntsApp(
                 }
             }
 
+            LaunchedEffect(cloudWorkspace, userProfile?.email) {
+                val bundle = cloudWorkspace ?: return@LaunchedEffect
+                if (userProfile != null) {
+                    vm.hydrateCloudWorkspace(bundle)
+                }
+            }
+
             DisposableEffect(cloudVm) {
+                cloudVm.setDuelSettlementHandler { delta ->
+                    vm.applyExternalCloudPointsDelta(delta)
+                }
                 vm.setCloudProgressSyncListener { points, streak, today, weeklyCsv, lastActiveDateKey ->
                     cloudVm.syncProgressFromLocal(points, streak, today, weeklyCsv, lastActiveDateKey)
                 }
                 vm.setCloudLanguageSyncListener { code ->
                     cloudVm.syncLanguageToCloud(code)
                 }
-                vm.setCloudMascotSyncListener { mascotId, blendHex ->
+                vm.setCloudStudyAndMascotSyncListener { mascotId, unlockedCsv, blendHex, purchasedColorsCsv, streakFreezers, dailyStudyMinutes, completedStudyDatesCsv, hiddenSubjectIdsCsv ->
                     val current = userProfile
                     if (current != null) {
-                        cloudVm.syncMascotToCloud(
+                        cloudVm.syncStudyAndMascotToCloud(
                             mascotId = mascotId,
+                            unlockedMascotIdsCsv = unlockedCsv,
                             blendHex = blendHex,
+                            purchasedColorHexesCsv = purchasedColorsCsv,
+                            streakFreezers = streakFreezers,
+                            dailyStudyMinutes = dailyStudyMinutes,
+                            completedStudyDatesCsv = completedStudyDatesCsv,
+                            hiddenSubjectIdsCsv = hiddenSubjectIdsCsv,
                             displayName = current.fullName,
                             level = current.level,
                             school = current.school,
@@ -342,11 +368,85 @@ fun PiuApuntsApp(
                         cloudVm.deleteCloudConversation(convId)
                     }
                 )
+                vm.setCloudWorkspaceSyncListeners(
+                    onSaveNote = { note ->
+                        cloudVm.syncNoteToCloud(
+                            noteId = "note_${note.createdAt}",
+                            subjectId = note.subjectId,
+                            topicName = note.topicName,
+                            fileName = note.fileName,
+                            fileType = note.fileType,
+                            extractedText = note.extractedText,
+                            sizeBytes = note.sizeBytes,
+                            isBookmarked = note.isBookmarked,
+                            createdAtMs = note.createdAt
+                        )
+                    },
+                    onDeleteNote = { noteId -> cloudVm.deleteNoteFromCloud(noteId) },
+                    onSaveArtifact = { art ->
+                        cloudVm.syncArtifactToCloud(
+                            artifactId = art.cloudId,
+                            subjectId = art.subjectId,
+                            topicName = art.topicName,
+                            artifactType = art.artifactType,
+                            title = art.title,
+                            contentJson = art.contentJson,
+                            updatedAtMs = art.updatedAt
+                        )
+                    },
+                    onDeleteArtifact = { artId -> cloudVm.deleteArtifactFromCloud(artId) },
+                    onSaveSubject = { subj ->
+                        cloudVm.syncCustomSubjectToCloud(
+                            subjectId = subj.subjectId,
+                            name = subj.name,
+                            shortName = subj.shortName,
+                            colorHex = subj.colorHex,
+                            topicsCsv = subj.topicsCsv,
+                            createdAtMs = subj.createdAt
+                        )
+                    },
+                    onDeleteSubject = { subjId -> cloudVm.deleteCustomSubjectFromCloud(subjId) },
+                    onSaveTask = { task ->
+                        cloudVm.syncTaskToCloud(
+                            taskId = "task_${task.createdAt}",
+                            subjectId = task.subjectId,
+                            title = task.title,
+                            description = task.description,
+                            dueDateMillis = task.dueDateMillis,
+                            priority = task.priority,
+                            status = task.status
+                        )
+                    },
+                    onDeleteTask = { taskId -> cloudVm.deleteTaskFromCloud(taskId) },
+                    onSaveEvent = { ev ->
+                        cloudVm.syncEventToCloud(
+                            eventId = "ev_${ev.dateMillis}_${ev.title.hashCode()}",
+                            subjectId = ev.subjectId,
+                            title = ev.title,
+                            description = ev.description,
+                            eventType = ev.type,
+                            dateMillis = ev.dateMillis,
+                            timeLabel = ev.timeLabel
+                        )
+                    },
+                    onDeleteEvent = { evId -> cloudVm.deleteEventFromCloud(evId) },
+                    onSaveTeacherMsg = { msgId, subjId, role, text, ts ->
+                        cloudVm.syncTeacherMessageToCloud(
+                            messageId = msgId,
+                            subjectId = subjId,
+                            senderRole = role,
+                            text = text,
+                            createdAtMs = ts
+                        )
+                    }
+                )
                 onDispose {
+                    cloudVm.setDuelSettlementHandler(null)
                     vm.setCloudProgressSyncListener(null)
                     vm.setCloudLanguageSyncListener(null)
-                    vm.setCloudMascotSyncListener(null)
+                    vm.setCloudStudyAndMascotSyncListener(null)
                     vm.setCloudAiSyncListeners(null, null)
+                    vm.setCloudWorkspaceSyncListeners(null, null, null, null, null, null, null, null, null, null, null)
                 }
             }
 
@@ -382,7 +482,7 @@ fun PiuApuntsApp(
                             onSelectLanguage = { vm.setLanguage(it.code) },
                             isSaving = isSavingOnboarding,
                             error = socialError,
-                            onComplete = { fn, ln, level, school, schoolLoc, muni, comarca, subjects ->
+                            onComplete = { fn, ln, level, school, schoolLoc, muni, comarca, subjects, dailyMinutes ->
                                 cloudVm.completeOnboarding(
                                     email = fbUser?.email.orEmpty(),
                                     firstName = fn,
@@ -393,7 +493,8 @@ fun PiuApuntsApp(
                                     comarca = comarca,
                                     schoolLocation = schoolLoc,
                                     languageCode = currentAppLang.code,
-                                    selectedSubjects = subjects
+                                    selectedSubjects = subjects,
+                                    dailyStudyMinutes = dailyMinutes
                                 ) { createdAccount ->
                                     vm.ensureLocalSessionForCloudUser(createdAccount)
                                 }
@@ -452,6 +553,7 @@ fun PiuApuntsApp(
                         isLoading = isEmailAuthLoading,
                         onUpdateDraft = vm::updateRegistrationDraft,
                         onValidateStep = vm::validateRegistrationStep,
+                        onSendVerificationCode = vm::sendRegistrationVerificationCode,
                         onCompleteRegistration = {
                             vm.completeRegistration { showRegister = false }
                         },
@@ -565,6 +667,20 @@ private fun AuthenticatedMainShell(
     val aiState by vm.aiState.collectAsStateWithLifecycle()
     val activeQuiz by vm.activeQuiz.collectAsStateWithLifecycle()
     val isGeneratingAiQuiz by vm.isGeneratingAiQuiz.collectAsStateWithLifecycle()
+    val studyArtifacts by vm.studyArtifacts.collectAsStateWithLifecycle()
+    val customSubjects by vm.customSubjects.collectAsStateWithLifecycle()
+    val typingTeacherSubjectIds by vm.typingTeacherSubjectIds.collectAsStateWithLifecycle()
+    val activeOpenChallenge by vm.activeOpenChallenge.collectAsStateWithLifecycle()
+    val isGeneratingOpenChallenge by vm.isGeneratingOpenChallenge.collectAsStateWithLifecycle()
+    val isEvaluatingOpenChallenge by vm.isEvaluatingOpenChallenge.collectAsStateWithLifecycle()
+    val lastOpenChallengeResult by vm.lastOpenChallengeResult.collectAsStateWithLifecycle()
+    val isStudySessionActive by vm.isStudySessionActive.collectAsStateWithLifecycle()
+    val focusTotalSeconds by vm.focusTotalSeconds.collectAsStateWithLifecycle()
+    val focusRemainingSeconds by vm.focusRemainingSeconds.collectAsStateWithLifecycle()
+    val showFocusDndDialog by vm.showFocusDndDialog.collectAsStateWithLifecycle()
+    val focusCompletionSummary by vm.focusCompletionSummary.collectAsStateWithLifecycle()
+    val isGeneratingArtifact by vm.isGeneratingArtifact.collectAsStateWithLifecycle()
+    val isPlanningCalendarAi by vm.isPlanningCalendarAi.collectAsStateWithLifecycle()
 
     val publicProfiles = cloudVm?.publicProfiles?.collectAsStateWithLifecycle()?.value.orEmpty()
     val friendRequests = cloudVm?.friendRequests?.collectAsStateWithLifecycle()?.value.orEmpty()
@@ -611,7 +727,28 @@ private fun AuthenticatedMainShell(
     var showRemindersDialog by remember { mutableStateOf(false) }
     var showGoogleRequiredDialog by remember { mutableStateOf(false) }
 
+    fun openSubScreenGuarded(target: SubScreen) {
+        val isDistracting = when (target) {
+            SubScreen.MascotShop,
+            SubScreen.Settings,
+            is SubScreen.Social,
+            SubScreen.Plans,
+            SubScreen.Sponsors,
+            SubScreen.FriendChallenge -> true
+            else -> false
+        }
+        if (isStudySessionActive && isDistracting) {
+            vm.showToast("Mode estudi actiu: bloquejat fins acabar els ${user.dailyStudyMinutes} min")
+            return
+        }
+        activeSubScreen = target
+    }
+
     fun openSocial(tab: Int = 0) {
+        if (isStudySessionActive) {
+            vm.showToast("Mode estudi actiu: els xats i distraccions estan bloquejats fins acabar els ${user.dailyStudyMinutes} min")
+            return
+        }
         if (cloudVm == null) {
             showGoogleRequiredDialog = true
         } else {
@@ -724,113 +861,165 @@ private fun AuthenticatedMainShell(
         val isWide = maxWidth >= 600.dp
 
         val pagerContent: @Composable (Modifier) -> Unit = { mod ->
-            HorizontalPager(
-                state = pagerState,
-                modifier = mod,
-                userScrollEnabled = activeSubScreen == null
-            ) { page ->
-                val currentPlan = CommercialDemoCatalog.planById(settings.selectedPlanId)
-                when (page) {
-                    0 -> HomeScreen(
-                        user = user,
-                        notes = notes,
-                        tasks = tasks,
-                        events = events,
-                        challenges = challenges,
-                        onOpenSubject = { subjectId -> activeSubScreen = SubScreen.SubjectDetail(subjectId) },
-                        onOpenAllSubjects = { navigateToTab(1) },
-                        onOpenNotes = { activeSubScreen = SubScreen.Notes },
-                        onOpenAiStudio = { subjectId -> openAiStudio(subjectId) },
-                        onStartQuiz = { subjectId ->
-                            vm.startSubjectQuiz(subjectId)
-                            activeSubScreen = SubScreen.Quiz
-                        },
-                        onOpenCalendar = { activeSubScreen = SubScreen.Calendar },
-                        onOpenTasks = { navigateToTab(2) },
-                        onOpenCommunication = { activeSubScreen = SubScreen.Communication(null) },
-                        onOpenChallenges = { activeSubScreen = SubScreen.Challenges },
-                        onOpenSocial = { openSocial(0) },
-                        onOpenReminders = { showRemindersDialog = true },
-                        onOpenSponsors = { activeSubScreen = SubScreen.Sponsors },
-                        showSponsorBanner = settings.showSponsorBanner,
-                        onToggleTask = vm::toggleTaskCompleted,
-                        onClaimOrAdvanceChallenge = { challenge ->
-                            if (challenge.currentProgress >= challenge.targetProgress) {
-                                vm.claimChallenge(challenge)
-                            } else {
-                                vm.advanceDailyChallenge(challenge)
+            Column(modifier = mod) {
+                if (isStudySessionActive) {
+                    val mins = focusRemainingSeconds / 60
+                    val secs = focusRemainingSeconds % 60
+                    val formattedTime = String.format("%02d:%02d", mins, secs)
+                    Surface(
+                        color = LocalPiuExtras.current.turquoiseSoft,
+                        tonalElevation = 1.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Timer,
+                                contentDescription = null,
+                                tint = LocalPiuExtras.current.actionTeal,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                "Mode estudi actiu · $formattedTime restants",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = vm::stopStudySessionEarly) {
+                                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp), tint = PiuCoral)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Aturar", color = PiuCoral)
                             }
                         }
-                    )
-                    1 -> SubjectsScreen(
-                        notes = notes,
-                        tasks = tasks,
-                        onSelectSubject = { subjectId -> activeSubScreen = SubScreen.SubjectDetail(subjectId) }
-                    )
-                    2 -> TasksScreen(
-                        tasks = tasks,
-                        onAddTask = vm::addTask,
-                        onUpdateTask = vm::updateTask,
-                        onToggleCompleted = vm::toggleTaskCompleted,
-                        onDeleteTask = vm::deleteTask
-                    )
-                    3 -> AiStudioScreen(
-                        notes = notes,
-                        allMessages = aiMessages,
-                        activeConversationId = activeConversationId,
-                        selectedSubjectId = aiSelectedSubjectId,
-                        selectedTopic = aiSelectedTopic,
-                        selectedNoteIds = aiSelectedNoteIds,
-                        deepThinkingEnabled = deepThinkingEnabled,
-                        aiState = aiState,
-                        isGeneratingQuiz = isGeneratingAiQuiz,
-                        isCloudSynced = cloudVm != null,
-                        onSelectSubject = vm::selectAiSubject,
-                        onTopicChange = vm::setAiTopic,
-                        onToggleNote = vm::toggleAiNoteSelection,
-                        onClearNotes = vm::clearAiNotesSelection,
-                        onImportNoteForAi = { uri, subjId, topic ->
-                            vm.importNoteFromUri(uri, subjId, topic, selectForAi = true)
-                        },
-                        onToggleDeepThinking = vm::setDeepThinkingEnabled,
-                        onSendPrompt = vm::askAiAssistant,
-                        onNewConversation = vm::startNewConversation,
-                        onOpenConversation = vm::openConversation,
-                        onDeleteConversation = vm::deleteConversation,
-                        onSaveToNotes = vm::saveAiSummaryToNotes,
-                        onCopyFeedback = vm::showToast,
-                        planName = currentPlan.name,
-                        aiUsageToday = settings.aiUsageCountToday,
-                        aiDailyLimit = currentPlan.simulatedAiDailyLimit,
-                        onOpenPlans = { activeSubScreen = SubScreen.Plans },
-                        onGenerateAiQuiz = { subjectId, selectedDocs ->
-                            vm.generateAndStartAiQuiz(subjectId, selectedDocs) {
+                    }
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    userScrollEnabled = activeSubScreen == null
+                ) { page ->
+                    val currentPlan = CommercialDemoCatalog.planById(settings.selectedPlanId)
+                    when (page) {
+                        0 -> HomeScreen(
+                            user = user,
+                            notes = notes,
+                            tasks = tasks,
+                            events = events,
+                            challenges = challenges,
+                            customSubjects = customSubjects,
+                            isStudySessionActive = isStudySessionActive,
+                            focusTotalSeconds = focusTotalSeconds,
+                            focusRemainingSeconds = focusRemainingSeconds,
+                            showFocusDndDialog = showFocusDndDialog,
+                            focusCompletionSummary = focusCompletionSummary,
+                            onRequestStartFocus = vm::requestStartStudySession,
+                            onDismissFocusDndDialog = vm::dismissFocusDndDialog,
+                            onConfirmStartFocus = vm::confirmStartStudySession,
+                            onStopFocusEarly = vm::stopStudySessionEarly,
+                            onDismissFocusCompletion = vm::dismissFocusCompletion,
+                            onOpenSubject = { subjectId -> activeSubScreen = SubScreen.SubjectDetail(subjectId) },
+                            onOpenAllSubjects = { navigateToTab(1) },
+                            onOpenNotes = { activeSubScreen = SubScreen.Notes },
+                            onOpenAiStudio = { subjectId -> openAiStudio(subjectId) },
+                            onStartQuiz = { subjectId ->
+                                vm.startSubjectQuiz(subjectId)
                                 activeSubScreen = SubScreen.Quiz
+                            },
+                            onOpenStudyTools = { activeSubScreen = SubScreen.StudyTools() },
+                            onOpenCalendar = { activeSubScreen = SubScreen.Calendar },
+                            onOpenTasks = { navigateToTab(2) },
+                            onOpenCommunication = { activeSubScreen = SubScreen.Communication(null) },
+                            onOpenChallenges = { activeSubScreen = SubScreen.Challenges },
+                            onOpenSocial = { openSocial(0) },
+                            onOpenReminders = { showRemindersDialog = true },
+                            onOpenSponsors = { openSubScreenGuarded(SubScreen.Sponsors) },
+                            showSponsorBanner = settings.showSponsorBanner,
+                            onToggleTask = vm::toggleTaskCompleted
+                        )
+                        1 -> SubjectsScreen(
+                            notes = notes,
+                            tasks = tasks,
+                            hiddenSubjectIds = user.hiddenSubjectIds,
+                            customSubjects = customSubjects,
+                            onToggleSubjectVisibility = vm::toggleSubjectVisibility,
+                            onCreateCustomSubject = vm::createCustomSubject,
+                            onSelectSubject = { subjectId -> activeSubScreen = SubScreen.SubjectDetail(subjectId) }
+                        )
+                        2 -> TasksScreen(
+                            tasks = tasks,
+                            customSubjects = customSubjects,
+                            onAddTask = vm::addTask,
+                            onUpdateTask = vm::updateTask,
+                            onToggleCompleted = vm::toggleTaskCompleted,
+                            onDeleteTask = vm::deleteTask
+                        )
+                        3 -> AiStudioScreen(
+                            notes = notes,
+                            allMessages = aiMessages,
+                            activeConversationId = activeConversationId,
+                            selectedSubjectId = aiSelectedSubjectId,
+                            selectedTopic = aiSelectedTopic,
+                            selectedNoteIds = aiSelectedNoteIds,
+                            deepThinkingEnabled = deepThinkingEnabled,
+                            aiState = aiState,
+                            isGeneratingQuiz = isGeneratingAiQuiz,
+                            isCloudSynced = cloudVm != null,
+                            customSubjects = customSubjects,
+                            onSelectSubject = vm::selectAiSubject,
+                            onTopicChange = vm::setAiTopic,
+                            onToggleNote = vm::toggleAiNoteSelection,
+                            onClearNotes = vm::clearAiNotesSelection,
+                            onImportNoteForAi = { uri, subjId, topic ->
+                                vm.importNoteFromUri(uri, subjId, topic, selectForAi = true)
+                            },
+                            onToggleDeepThinking = vm::setDeepThinkingEnabled,
+                            onSendPrompt = vm::askAiAssistant,
+                            onNewConversation = vm::startNewConversation,
+                            onOpenConversation = vm::openConversation,
+                            onDeleteConversation = vm::deleteConversation,
+                            onSaveToNotes = vm::saveAiSummaryToNotes,
+                            onCopyFeedback = vm::showToast,
+                            planName = currentPlan.name,
+                            aiUsageToday = settings.aiUsageCountToday,
+                            aiDailyLimit = currentPlan.simulatedAiDailyLimit,
+                            onOpenPlans = { openSubScreenGuarded(SubScreen.Plans) },
+                            onGenerateAiQuiz = { subjectId, selectedDocs ->
+                                vm.generateAndStartAiQuiz(subjectId, selectedDocs) {
+                                    activeSubScreen = SubScreen.Quiz
+                                }
                             }
-                        }
-                    )
-                    4 -> ProfileScreen(
-                        user = user,
-                        notesCount = notes.size,
-                        completedQuizzesCount = quizResults.size,
-                        currentPlanName = currentPlan.name,
-                        showSponsorBanner = settings.showSponsorBanner,
-                        onOpenSettings = { activeSubScreen = SubScreen.Settings },
-                        onOpenNotes = { activeSubScreen = SubScreen.Notes },
-                        onOpenCalendar = { activeSubScreen = SubScreen.Calendar },
-                        onOpenCommunication = { activeSubScreen = SubScreen.Communication(null) },
-                        onOpenChallenges = { activeSubScreen = SubScreen.Challenges },
-                        onOpenMascotShop = { activeSubScreen = SubScreen.MascotShop },
-                        onOpenSocial = { openSocial(0) },
-                        onOpenFriendChallenge = { activeSubScreen = SubScreen.FriendChallenge },
-                        onOpenPlans = { activeSubScreen = SubScreen.Plans },
-                        onOpenSponsors = { activeSubScreen = SubScreen.Sponsors },
-                        onOpenAbout = { activeSubScreen = SubScreen.About },
-                        onLogout = {
-                            activeSubScreen = null
-                            onLogout()
-                        }
-                    )
+                        )
+                        4 -> ProfileScreen(
+                            user = user,
+                            notesCount = notes.size,
+                            completedQuizzesCount = quizResults.size,
+                            currentPlanName = currentPlan.name,
+                            showSponsorBanner = settings.showSponsorBanner,
+                            equippedMascotId = settings.selectedMascotId,
+                            mascotBlendColorArgb = settings.mascotBlendColorArgb,
+                            onOpenSettings = { openSubScreenGuarded(SubScreen.Settings) },
+                            onOpenNotes = { activeSubScreen = SubScreen.Notes },
+                            onOpenStudyTools = { activeSubScreen = SubScreen.StudyTools() },
+                            onOpenCalendar = { activeSubScreen = SubScreen.Calendar },
+                            onOpenCommunication = { activeSubScreen = SubScreen.Communication(null) },
+                            onOpenChallenges = { activeSubScreen = SubScreen.Challenges },
+                            onOpenMascotShop = { openSubScreenGuarded(SubScreen.MascotShop) },
+                            onOpenSocial = { openSocial(0) },
+                            onOpenFriendChallenge = { openSubScreenGuarded(SubScreen.FriendChallenge) },
+                            onOpenPlans = { openSubScreenGuarded(SubScreen.Plans) },
+                            onOpenSponsors = { openSubScreenGuarded(SubScreen.Sponsors) },
+                            onOpenAbout = { activeSubScreen = SubScreen.About },
+                            onLogout = {
+                                activeSubScreen = null
+                                onLogout()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -971,6 +1160,17 @@ private fun AuthenticatedMainShell(
                         subjectId = sub.subjectId,
                         notes = notes,
                         tasks = tasks,
+                        customSubject = customSubjects.firstOrNull { it.subjectId == sub.subjectId },
+                        isHidden = sub.subjectId in user.hiddenSubjectIds,
+                        onToggleVisibility = { vm.toggleSubjectVisibility(sub.subjectId) },
+                        onAddCustomTopic = { topicTitle -> vm.addTopicToCustomSubject(sub.subjectId, topicTitle) },
+                        onDeleteCustomSubject = {
+                            vm.deleteCustomSubject(sub.subjectId)
+                            activeSubScreen = null
+                        },
+                        onOpenStudyTools = { sId, topic, tabIdx ->
+                            activeSubScreen = SubScreen.StudyTools(sId, topic, tabIdx)
+                        },
                         onBack = { activeSubScreen = null },
                         onStartQuiz = { subjectId ->
                             vm.startSubjectQuiz(subjectId)
@@ -983,6 +1183,7 @@ private fun AuthenticatedMainShell(
                     )
                     SubScreen.Notes -> NotesScreen(
                         notes = notes,
+                        customSubjects = customSubjects,
                         onBack = { activeSubScreen = null },
                         onImportUri = { uri, subj, topic -> vm.importNoteFromUri(uri, subj, topic, selectForAi = false) },
                         onAddTextNote = vm::addTextNote,
@@ -1002,11 +1203,25 @@ private fun AuthenticatedMainShell(
                             }
                         }
                     )
+                    is SubScreen.StudyTools -> StudyToolsScreen(
+                        initialSubjectId = sub.subjectId,
+                        initialTopic = sub.topicName,
+                        initialTabIndex = sub.tabIndex,
+                        customSubjects = customSubjects,
+                        notes = notes,
+                        artifacts = studyArtifacts,
+                        isGeneratingAi = isGeneratingArtifact,
+                        onGenerateAiArtifact = vm::generateAiStudyArtifact,
+                        onSaveArtifact = vm::saveStudyArtifact,
+                        onDeleteArtifact = vm::deleteStudyArtifact,
+                        onBack = { activeSubScreen = null }
+                    )
                     SubScreen.Quiz -> {
                         val session = activeQuiz
                         if (session != null) {
                             QuizScreen(
                                 session = session,
+                                customSubjects = customSubjects,
                                 onSelectOption = vm::selectQuizOption,
                                 onCheckAnswer = vm::checkQuizAnswer,
                                 onNextQuestion = vm::nextQuizQuestion,
@@ -1021,6 +1236,10 @@ private fun AuthenticatedMainShell(
                     SubScreen.Calendar -> CalendarScreen(
                         events = events,
                         tasks = tasks,
+                        completedStudyDates = user.completedStudyDates,
+                        customSubjects = customSubjects,
+                        isPlanningWithAi = isPlanningCalendarAi,
+                        onAiPlanCalendar = vm::generateCalendarEventsWithAi,
                         onBack = { activeSubScreen = null },
                         onAddEvent = vm::addEvent,
                         onUpdateEvent = vm::updateEvent,
@@ -1030,6 +1249,9 @@ private fun AuthenticatedMainShell(
                     is SubScreen.Communication -> CommunicationScreen(
                         messages = teacherMessages,
                         initialSubjectId = sub.initialSubjectId,
+                        customSubjects = customSubjects,
+                        hiddenSubjectIds = user.hiddenSubjectIds,
+                        typingSubjectIds = typingTeacherSubjectIds,
                         onBack = { activeSubScreen = null },
                         onMarkRead = vm::markTeacherConversationRead,
                         onSendMessage = vm::sendTeacherMessage
@@ -1038,19 +1260,24 @@ private fun AuthenticatedMainShell(
                         user = user,
                         challenges = challenges,
                         achievements = achievements,
-                        selectedMascotFrame = settings.mascotFrame,
+                        notes = notes,
+                        customSubjects = customSubjects,
+                        activeOpenChallenge = activeOpenChallenge,
+                        isGeneratingOpenChallenge = isGeneratingOpenChallenge,
+                        isEvaluatingOpenChallenge = isEvaluatingOpenChallenge,
+                        lastOpenChallengeResult = lastOpenChallengeResult,
                         streakShields = settings.streakShields,
-                        onSelectMascotFrame = vm::setMascotFrame,
-                        onOpenMascotShop = { activeSubScreen = SubScreen.MascotShop },
-                        onClaimChallenge = vm::claimChallenge,
-                        onAdvanceChallenge = vm::advanceDailyChallenge,
-                        onOpenFriendChallenge = { activeSubScreen = SubScreen.FriendChallenge },
+                        onGenerateOpenChallenge = vm::generateOpenChallenge,
+                        onSubmitOpenChallengeAnswer = vm::submitOpenChallengeAnswer,
+                        onDismissOpenChallenge = vm::dismissOpenChallenge,
+                        onOpenMascotShop = { openSubScreenGuarded(SubScreen.MascotShop) },
+                        onOpenFriendChallenge = { openSubScreenGuarded(SubScreen.FriendChallenge) },
                         onOpenRealChallenges = { openSocial(2) },
                         onBack = { activeSubScreen = null }
                     )
                     SubScreen.FriendChallenge -> FriendChallengeScreen(
                         userName = user.firstName,
-                        onChallengeCompleted = vm::recordFriendChallengeReward,
+                        onChallengeCompleted = vm::applyExternalCloudPointsDelta,
                         onBack = { activeSubScreen = SubScreen.Challenges }
                     )
                     SubScreen.MascotShop -> MascotShopScreen(
@@ -1060,10 +1287,11 @@ private fun AuthenticatedMainShell(
                         selectedMascotId = settings.selectedMascotId,
                         unlockedMascotIds = MascotCatalog.parseUnlockedIds(settings.unlockedMascotIdsCsv),
                         blendColorArgb = settings.mascotBlendColorArgb,
+                        purchasedColorHexesCsv = settings.purchasedColorHexesCsv,
                         selectedMascotFrame = settings.mascotFrame,
                         onSelectMascot = vm::selectMascot,
                         onUnlockMascot = vm::unlockMascot,
-                        onChangeBlendColor = vm::setMascotBlendColor,
+                        onSelectOrBuyColor = vm::selectOrBuyPaletteColor,
                         onSelectMascotFrame = vm::setMascotFrame,
                         onBuyStreakShield = vm::buyStreakShield,
                         onBack = { activeSubScreen = null }
@@ -1148,7 +1376,7 @@ private fun AuthenticatedMainShell(
                                         score = score,
                                         total = total,
                                         timeSec = timeSec,
-                                        onAwardLocalPoints = vm::awardExternalCloudPoints
+                                        onAwardLocalPoints = vm::applyExternalCloudPointsDelta
                                     )
                                 },
                                 onExit = { activeSubScreen = SubScreen.Social(2) }
@@ -1166,11 +1394,11 @@ private fun AuthenticatedMainShell(
                                 onUpdateProgress = { completed, correct, timeSec, finished ->
                                     cloudVm.updateChallengeProgress(
                                         challenge = duel,
+                                        myName = user.fullName,
                                         completed = completed,
                                         correct = correct,
                                         timeSec = timeSec,
-                                        finished = finished,
-                                        onAwardFinishedPoints = vm::awardExternalCloudPoints
+                                        finished = finished
                                     )
                                 },
                                 onExit = { activeSubScreen = SubScreen.Social(2) }
@@ -1200,8 +1428,8 @@ private fun AuthenticatedMainShell(
                         onHighContrastChange = vm::setHighContrast,
                         onNotificationChange = vm::setNotification,
                         onShowSponsorBannerChange = vm::setShowSponsorBanner,
-                        onOpenPlans = { activeSubScreen = SubScreen.Plans },
-                        onOpenSponsors = { activeSubScreen = SubScreen.Sponsors },
+                        onOpenPlans = { openSubScreenGuarded(SubScreen.Plans) },
+                        onOpenSponsors = { openSubScreenGuarded(SubScreen.Sponsors) },
                         hasNotificationPermission = hasNotifPermission,
                         onRequestNotificationPermission = {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1219,6 +1447,7 @@ private fun AuthenticatedMainShell(
                             }
                         },
                         onLanguageChange = { vm.setLanguage(it.code) },
+                        onUpdateDailyStudyMinutes = vm::updateDailyStudyMinutes,
                         onUpdateProfile = { fn, ln, lv, sch, loc, muni, com, subjs ->
                             vm.updateProfile(
                                 firstName = fn,
@@ -1242,6 +1471,14 @@ private fun AuthenticatedMainShell(
                                 languageCode = settings.languageCode,
                                 lastActiveDateKey = user.lastActiveDateKey,
                                 selectedSubjectsCsv = subjs.joinToString("|"),
+                                hiddenSubjectIdsCsv = user.hiddenSubjectIdsCsv,
+                                dailyStudyMinutes = user.dailyStudyMinutes,
+                                completedStudyDatesCsv = user.completedStudyDatesCsv,
+                                streakFreezers = settings.streakShields,
+                                unlockedMascotIdsCsv = settings.unlockedMascotIdsCsv,
+                                equippedMascotId = settings.selectedMascotId,
+                                purchasedColorHexesCsv = settings.purchasedColorHexesCsv,
+                                mascotBlendHex = MascotCatalog.argbToHex(settings.mascotBlendColorArgb),
                                 points = user.points,
                                 streakDays = user.streakDays,
                                 completedActivitiesToday = user.completedActivitiesToday,

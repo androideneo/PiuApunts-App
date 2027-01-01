@@ -29,6 +29,55 @@ object PiuNotificationHelper {
     private const val STREAK_ALARM_REQUEST = 4001
     private const val STREAK_NOTIFICATION_ID = 4002
     private const val AI_QUIZ_NOTIFICATION_ID = 4003
+    private const val STUDY_SESSION_NOTIFICATION_ID = 4004
+
+    fun hasDndPolicyAccess(context: Context): Boolean {
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.isNotificationPolicyAccessGranted
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun buildDndPermissionIntent(): Intent =
+        Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+
+    fun setFocusDndEnabled(context: Context, enabled: Boolean) {
+        runCatching {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (!nm.isNotificationPolicyAccessGranted) return
+            nm.setInterruptionFilter(
+                if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                else NotificationManager.INTERRUPTION_FILTER_ALL
+            )
+        }.onFailure { Log.w(TAG, "Unable to toggle DND filter", it) }
+    }
+
+    fun showStudySessionCompletedNotification(
+        context: Context,
+        minutesCompleted: Int,
+        newStreakDays: Int
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+        val body = "Has completat la sessió d'estudi de $minutesCompleted minuts! Ratxa actual: $newStreakDays dies."
+        val notification = NotificationCompat.Builder(context, CHANNEL_STREAK)
+            .setSmallIcon(R.drawable.piu_app_icon)
+            .setContentTitle("Sessió d'estudi completada!")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(buildLaunchIntent(context, "home"))
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(STUDY_SESSION_NOTIFICATION_ID, notification)
+        }.onFailure { Log.w(TAG, "Unable to show study session completed notification", it) }
+    }
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -224,3 +224,90 @@ test('chats and messages enforce membership and inline attachment bounds', async
     createdAt: pastTime()
   }));
 });
+
+test('user subcollections and extended mascot/focus fields enforce strict owner isolation', async () => {
+  const alice = dbFor('alice');
+  const bob = dbFor('bob');
+  await assertSucceeds(setDoc(doc(alice, 'users/alice'), {
+    ...validUser('alice'),
+    dailyStudyMinutes: 20,
+    completedStudyDatesCsv: '2026-12-31',
+    streakFreezers: 1,
+    unlockedMascotIdsCsv: 'piusavi',
+    equippedMascotId: '',
+    purchasedColorHexesCsv: '#FFFFFF,#FF5500',
+    mascotBlendHex: '#FFFFFF',
+    hiddenSubjectIdsCsv: 'mus'
+  }));
+
+  const artifact = {
+    subjectId: 'math',
+    topicName: 'Polinomis',
+    artifactType: 'FLASHCARDS',
+    title: 'Cards',
+    contentJson: '[{"front":"a","back":"b"}]',
+    updatedAtMs: 1000,
+    updatedAt: pastTime()
+  };
+  await assertSucceeds(setDoc(doc(alice, 'users/alice/studyArtifacts/art_1'), artifact));
+  await assertFails(getDoc(doc(bob, 'users/alice/studyArtifacts/art_1')));
+  await assertFails(setDoc(doc(bob, 'users/alice/studyArtifacts/art_2'), artifact));
+});
+
+test('open invite challenge supports 3+ players joining via link', async () => {
+  const alice = dbFor('alice');
+  const bob = dbFor('bob');
+  const carol = dbFor('carol');
+  const chId = 'open_multi_1';
+
+  await assertSucceeds(setDoc(doc(alice, `challenges/${chId}`), {
+    creatorId: 'alice',
+    creatorName: 'Anna',
+    opponentId: 'open',
+    opponentName: 'Obert',
+    memberUids: ['alice', 'open'],
+    isOpenInvite: true,
+    participantStates: {
+      alice: { uid: 'alice', displayName: 'Anna', completed: 0, correct: 0, timeSec: 0, finished: false }
+    },
+    subjectId: 'math',
+    topicTitle: 'Àlgebra',
+    challengeDateKey: '',
+    questions: [{ id: 'q1', concept: 'C', question: 'Q', options: ['A', 'B', 'C', 'D'], correctIndex: 0, explanation: 'E' }],
+    status: 'pending',
+    creatorCompleted: 0,
+    creatorCorrect: 0,
+    creatorTimeSec: 0,
+    creatorFinished: false,
+    opponentCompleted: 0,
+    opponentCorrect: 0,
+    opponentTimeSec: 0,
+    opponentFinished: false,
+    createdAt: pastTime(),
+    updatedAt: pastTime()
+  }));
+
+  await assertSucceeds(updateDoc(doc(bob, `challenges/${chId}`), {
+    opponentId: 'bob',
+    opponentName: 'Biel',
+    memberUids: ['alice', 'bob'],
+    participantStates: {
+      alice: { uid: 'alice', displayName: 'Anna', completed: 0, correct: 0, timeSec: 0, finished: false },
+      bob: { uid: 'bob', displayName: 'Biel', completed: 0, correct: 0, timeSec: 0, finished: false }
+    },
+    status: 'active',
+    updatedAt: pastTime()
+  }));
+
+  await assertSucceeds(updateDoc(doc(carol, `challenges/${chId}`), {
+    memberUids: ['alice', 'bob', 'carol'],
+    participantStates: {
+      alice: { uid: 'alice', displayName: 'Anna', completed: 0, correct: 0, timeSec: 0, finished: false },
+      bob: { uid: 'bob', displayName: 'Biel', completed: 0, correct: 0, timeSec: 0, finished: false },
+      carol: { uid: 'carol', displayName: 'Clara', completed: 0, correct: 0, timeSec: 0, finished: false }
+    },
+    status: 'active',
+    updatedAt: pastTime()
+  }));
+});
+

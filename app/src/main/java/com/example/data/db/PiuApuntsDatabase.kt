@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiMessageEntity::class,
         TeacherMessageEntity::class,
         ChallengeEntity::class,
-        AchievementEntity::class
+        AchievementEntity::class,
+        StudyArtifactEntity::class,
+        CustomSubjectEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class PiuApuntsDatabase : RoomDatabase() {
@@ -38,6 +40,42 @@ abstract class PiuApuntsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE users ADD COLUMN dailyStudyMinutes INTEGER NOT NULL DEFAULT 15")
+                db.execSQL("ALTER TABLE users ADD COLUMN completedStudyDatesCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE users ADD COLUMN hiddenSubjectIdsCsv TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS study_artifacts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        userEmail TEXT NOT NULL,
+                        cloudId TEXT NOT NULL,
+                        subjectId TEXT NOT NULL,
+                        topicName TEXT NOT NULL,
+                        artifactType TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        contentJson TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_subjects (
+                        subjectId TEXT PRIMARY KEY NOT NULL,
+                        userEmail TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        shortName TEXT NOT NULL,
+                        colorHex TEXT NOT NULL,
+                        topicsCsv TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): PiuApuntsDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -45,7 +83,7 @@ abstract class PiuApuntsDatabase : RoomDatabase() {
                     PiuApuntsDatabase::class.java,
                     "piuapunts_local.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

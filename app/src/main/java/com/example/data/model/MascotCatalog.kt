@@ -11,84 +11,115 @@ data class MascotSpec(
     val name: String,
     val personality: String,
     val specialty: String,
+    val speechPrefix: String,
+    val aiPromptQuirk: String,
     val costPoints: Int,
     @DrawableRes val drawableRes: Int,
-    val usesAnimatedGifForPollibro: Boolean = false
-)
-
-data class BlendSwatch(
-    val label: String,
-    val colorArgb: Long
+    val usesAnimatedGifForChick: Boolean = false
 )
 
 object MascotCatalog {
-    const val DEFAULT_MASCOT_ID = "pollibro"
+    /** Empty string means no mascot is equipped (default WhatsApp-style person avatar). */
+    const val DEFAULT_MASCOT_ID = ""
     const val DEFAULT_BLEND_ARGB = 0xFFFFFFFFL
-    const val STREAK_SHIELD_COST = 120
+    const val STREAK_SHIELD_COST = 200
+    const val COLOR_UNLOCK_COST = 100
+    const val NOTE_UPLOAD_REWARD = 10
+    const val DAILY_STUDY_STREAK_REWARD = 25
     const val WEB_BASE_URL = "https://ais-pre-uqtudrbjnzbgmsjwhkljfe-542897736078.europe-west2.run.app"
 
+    /** Ordered strictly by shop progression and price, with ZERO rarities. */
     val mascots: List<MascotSpec> = listOf(
         MascotSpec(
-            id = "pollibro",
-            name = "Pollibro",
-            personality = "El pollet oficial, alegre i incansable. Sempre t'anima a mantenir la ratxa.",
-            specialty = "Company oficial",
-            costPoints = 0,
+            id = "piusavi",
+            name = "PiuSavi",
+            personality = "El pollet de l'institut, amb molta energia per portar la ratxa al dia.",
+            specialty = "Company d'estudi",
+            speechPrefix = "Piu!",
+            aiPromptQuirk = "Comença la resposta amb l'expressió curta «Piu!» de forma natural i després respon clar i directe per a adolescents.",
+            costPoints = 100,
             drawableRes = R.drawable.mascot_chick_static,
-            usesAnimatedGifForPollibro = true
-        ),
-        MascotSpec(
-            id = "pluma_grafica",
-            name = "PlumaGrafica",
-            personality = "Creativa, ordenada i amb una ploma estilogràfica com a cua. Adora fer resums impecables.",
-            specialty = "Resums i redacció",
-            costPoints = 150,
-            drawableRes = R.drawable.mascot_pluma_grafica
+            usesAnimatedGifForChick = true
         ),
         MascotSpec(
             id = "borradog",
             name = "Borradog",
-            personality = "Un gosset en forma de goma d'esborrar, perfeccionista i simpàtic. No deixa passar cap error.",
+            personality = "Un gos quadrat que és una goma d'esborrar, sempre llest per corregir errades.",
             specialty = "Repàs i correcció",
-            costPoints = 250,
+            speechPrefix = "Esborrat i clar!",
+            aiPromptQuirk = "Comença la resposta amb l'expressió curta «Esborrat i clar!» i ves directe al gra.",
+            costPoints = 500,
             drawableRes = R.drawable.mascot_borradog
         ),
         MascotSpec(
             id = "waka_paint",
             name = "Waka Paint",
-            personality = "Un lloro artístic amb llacet vermell. Converteix qualsevol tema en esquemes visuals.",
-            specialty = "Mapes mentals i art",
-            costPoints = 350,
+            personality = "El lloro ple de colors que converteix qualsevol tema en esquemes visuals.",
+            specialty = "Esquemes i mapes",
+            speechPrefix = "Waka!",
+            aiPromptQuirk = "Comença la resposta amb l'expressió curta «Waka!» i explica de manera visual i clara.",
+            costPoints = 750,
             drawableRes = R.drawable.mascot_waka_paint
+        ),
+        MascotSpec(
+            id = "pluma_grafica",
+            name = "PlumaGrafica",
+            personality = "La ocell groga amb punta de boli a la cua, experta en resums nets.",
+            specialty = "Resums i apunts",
+            speechPrefix = "Apunta això:",
+            aiPromptQuirk = "Comença la resposta amb «Apunta això:» i organitza els punts de forma neta.",
+            costPoints = 1000,
+            drawableRes = R.drawable.mascot_pluma_grafica
         ),
         MascotSpec(
             id = "gatia",
             name = "GATIA",
-            personality = "Una gateta ordinador retro superintel·ligent. Imbatible amb matemàtiques, ciències i codi.",
-            specialty = "Mates, IA i tecnologia",
-            costPoints = 500,
+            personality = "La gata robot retro per dominar mates, ciències i tecnologia.",
+            specialty = "Mates i ciències",
+            speechPrefix = "Sistema llest:",
+            aiPromptQuirk = "Comença la resposta amb «Sistema llest:» amb un toc precís però proper per a estudiants d'ESO.",
+            costPoints = 5000,
             drawableRes = R.drawable.mascot_gatia
         )
     )
 
-    val blendSwatches: List<BlendSwatch> = listOf(
-        BlendSwatch("Original", 0xFFFFFFFFL),
-        BlendSwatch("Solar", 0xFFFFE57FL),
-        BlendSwatch("Turquesa", 0xFF7CE8D8L),
-        BlendSwatch("Cel", 0xFF8EC5FFL),
-        BlendSwatch("Cirera", 0xFFFF9EC4L),
-        BlendSwatch("Lavanda", 0xFFC5A3FFL),
-        BlendSwatch("Menta", 0xFF9DF2B0L),
-        BlendSwatch("Coral", 0xFFFFA896L),
-        BlendSwatch("Or", 0xFFFFD166L),
-        BlendSwatch("Ambre", 0xFFFFB770L)
-    )
+    fun normalizeId(id: String?): String {
+        val clean = id?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return when (clean) {
+            "pollibro" -> "piusavi"
+            else -> clean
+        }
+    }
+
+    fun byIdOrNull(id: String?): MascotSpec? {
+        val norm = normalizeId(id)
+        if (norm.isBlank()) return null
+        return mascots.firstOrNull { it.id == norm }
+    }
 
     fun byId(id: String?): MascotSpec =
-        mascots.firstOrNull { it.id == id?.trim()?.lowercase(Locale.ROOT) } ?: mascots.first()
+        byIdOrNull(id) ?: mascots.first()
 
     fun parseUnlockedIds(csv: String): Set<String> =
-        (csv.split(",").map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() } + DEFAULT_MASCOT_ID).toSet()
+        csv.split(",")
+            .map { normalizeId(it) }
+            .filter { id -> mascots.any { it.id == id } }
+            .toSet()
+
+    fun parsePurchasedColors(csv: String): List<String> {
+        val normalized = csv.split(",")
+            .map { normalizeHex(it) }
+            .filter { it.isNotBlank() }
+            .distinct()
+        return if (normalized.isEmpty()) listOf("#FFFFFF") else listOf("#FFFFFF") + normalized.filter { it != "#FFFFFF" }
+    }
+
+    fun normalizeHex(hex: String?): String {
+        if (hex.isNullOrBlank()) return "#FFFFFF"
+        val clean = hex.trim().removePrefix("#").uppercase(Locale.ROOT)
+        if (clean.length != 6 || !clean.all { it in '0'..'9' || it in 'A'..'F' }) return "#FFFFFF"
+        return "#$clean"
+    }
 
     fun toColor(argb: Long): Color = Color(argb.toInt())
 
@@ -103,12 +134,16 @@ object MascotCatalog {
         }.getOrDefault(DEFAULT_BLEND_ARGB)
     }
 
-    /** Fallback deterministic mascot for legacy cloud profiles without mascotId */
-    fun fallbackMascotForUid(uid: String): String {
-        if (uid.isBlank()) return DEFAULT_MASCOT_ID
-        val idx = (uid.hashCode() and Int.MAX_VALUE) % mascots.size
-        return mascots[idx].id
+    /** Strict quiz score rule: 100% = +40, >=50% = +20, <50% = -20. */
+    fun quizPointsDelta(correct: Int, total: Int): Int {
+        if (total <= 0) return 0
+        if (correct == total) return 40
+        return if (correct * 2 >= total) 20 else -20
     }
+
+    /** Multiplayer duel rule: winner gets playersCount * 10 (2->+20, 3->+30), losers lose 10. */
+    fun duelWinReward(participantCount: Int): Int = participantCount.coerceAtLeast(2) * 10
+    const val DUEL_LOSS_PENALTY = 10
 
     fun buildChallengeDeepLink(challengeId: String): String =
         "piuapunts://challenge/${challengeId.trim()}"
@@ -119,7 +154,7 @@ object MascotCatalog {
     fun buildChallengeShareMessage(challengeId: String, topicTitle: String, creatorName: String): String {
         val deep = buildChallengeDeepLink(challengeId)
         val web = buildChallengeWebLink(challengeId)
-        return "Hola! $creatorName t'ha desafiat a PiuApunts ($topicTitle).\n\n" +
+        return "$creatorName t'ha desafiat a PiuApunts ($topicTitle).\n\n" +
             "Obre a l'app: $deep\n" +
             "O juga a la web: $web"
     }
@@ -149,100 +184,32 @@ fun classifyNoteSubjectAndTopic(
         .lowercase(Locale.ROOT)
 
     val rules: List<Triple<String, List<String>, List<Pair<String, String>>>> = listOf(
-        Triple(
-            "math",
-            listOf("equaci", "àlgebra", "algebra", "geometr", "derivad", "integral", "funci", "trigonometr", "estadíst", "probabilit", "polinom", "matriu", "matemàt", "matemat", "pitágor", "pitàgor", "teorema", "vector", "calcul", "càlcul"),
-            listOf(
-                "equaci" to "Equacions i àlgebra",
-                "polinom" to "Polinomis",
-                "trigonometr" to "Trigonometria",
-                "geometr" to "Geometria",
-                "estadíst" to "Estadística",
-                "probabilit" to "Probabilitat",
-                "derivad" to "Derivades i funcions",
-                "funci" to "Funcions"
-            )
-        ),
-        Triple(
-            "fyq",
-            listOf("física", "fisica", "química", "quimica", "newton", "força", "energia", "cinemàt", "velocitat", "acceleraci", "àtom", "atom", "molècul", "enllaç", "taula periòd", "reacci", "òptic", "circuit", "llei d'ohm", "gravetat", "estequiometr"),
-            listOf(
-                "newton" to "Lleis de Newton",
-                "força" to "Dinàmica i forces",
-                "velocitat" to "Cinemàtica",
-                "energia" to "Energia i treball",
-                "àtom" to "Estructura atòmica",
-                "reacci" to "Reaccions químiques",
-                "ohm" to "Electricitat"
-            )
-        ),
-        Triple(
-            "bio",
-            listOf("biolog", "cèl·lul", "celul", "adn", "arn", "genèt", "genet", "ecosistem", "mitosi", "meiosi", "fotosínt", "sistema nerviós", "circulatori", "evoluci", "bacteri", "proteïn", "cromosom"),
-            listOf(
-                "cèl·lul" to "La cèl·lula",
-                "adn" to "Genètica i ADN",
-                "genèt" to "Genètica i ADN",
-                "ecosistem" to "Ecosistemes",
-                "mitosi" to "Divisió cel·lular",
-                "evoluci" to "Evolució"
-            )
-        ),
-        Triple(
-            "soc",
-            listOf("història", "historia", "geograf", "revoluci", "guerra", "romà", "imperi", "edat mitjana", "renaixement", "il·lustraci", "industrial", "segle xix", "segle xx", "democràc", "constituci", "clima", "poblaci", "europa", "catalunya", "espanya"),
-            listOf(
-                "revoluci" to "Revolucions modernes",
-                "guerra" to "Conflictes del segle XX",
-                "romà" to "Món antic",
-                "mitjana" to "Edat Mitjana",
-                "clima" to "Geografia i clima",
-                "poblaci" to "Demografia"
-            )
-        ),
-        Triple(
-            "cat",
-            listOf("català", "catala", "ortograf", "sintaxi", "morfolog", "literatura", "verdaguer", "rodoreda", "pla", "espriu", "llull", "accentuaci", "dièresi", "pronoms febles", "subjecte", "predicat"),
-            listOf(
-                "ortograf" to "Ortografia",
-                "sintaxi" to "Sintaxi",
-                "literatura" to "Literatura catalana",
-                "pronoms" to "Pronoms febles",
-                "accentuaci" to "Accentuació"
-            )
-        ),
-        Triple(
-            "esp",
-            listOf("castell", "lengua", "español", "espanol", "oración", "oracion", "cervantes", "quijote", "lorca", "tilde", "gramática", "gramatica", "metáfora", "novela", "poesía"),
-            listOf(
-                "oración" to "Sintaxis",
-                "cervantes" to "Literatura",
-                "quijote" to "Literatura",
-                "tilde" to "Ortografía"
-            )
-        ),
-        Triple(
-            "eng",
-            listOf("english", "anglés", "anglès", "grammar", "vocabulary", "essay", "reading", "past simple", "present perfect", "modal verb", "phrasal", "listening", "conditional", "passive voice"),
-            listOf(
-                "past" to "Verb Tenses",
-                "perfect" to "Verb Tenses",
-                "modal" to "Modal Verbs",
-                "essay" to "Writing",
-                "vocabulary" to "Vocabulary"
-            )
-        ),
-        Triple(
-            "tec",
-            listOf("tecnolog", "informàt", "programaci", "python", "javascript", "kotlin", "html", "algoritm", "arduino", "robòt", "disseny 3d", "electròn", "transistor", "xarxa", "internet"),
-            listOf(
-                "python" to "Programació",
-                "arduino" to "Robòtica i Arduino",
-                "algoritm" to "Algorismes",
-                "electròn" to "Electrònica",
-                "3d" to "Disseny 3D"
-            )
-        )
+        Triple("math", listOf("equaci", "àlgebra", "algebra", "geometr", "derivad", "integral", "funci", "trigonometr", "estadíst", "probabilit", "polinom", "matriu", "matemàt", "matemat", "pitàgor", "teorema", "vector", "càlcul"),
+            listOf("equaci" to "Equacions i àlgebra", "polinom" to "Polinomis", "trigonometr" to "Trigonometria", "geometr" to "Geometria", "estadíst" to "Estadística", "probabilit" to "Probabilitat", "funci" to "Funcions")),
+        Triple("fyq", listOf("física", "fisica", "química", "quimica", "newton", "força", "energia", "cinemàt", "velocitat", "acceleraci", "àtom", "molècul", "enllaç", "reacci", "llei d'ohm", "estequiometr"),
+            listOf("newton" to "Lleis de Newton", "força" to "Dinàmica i forces", "velocitat" to "Cinemàtica", "energia" to "Energia i treball", "reacci" to "Reaccions químiques")),
+        Triple("bio", listOf("biolog", "cèl·lul", "adn", "arn", "genèt", "ecosistem", "mitosi", "meiosi", "fotosínt", "evoluci", "cromosom"),
+            listOf("cèl·lul" to "La cèl·lula", "adn" to "Genètica i ADN", "genèt" to "Genètica i ADN", "ecosistem" to "Ecosistemes", "mitosi" to "Divisió cel·lular")),
+        Triple("soc", listOf("història", "historia", "geograf", "revoluci", "guerra", "romà", "imperi", "edat mitjana", "renaixement", "industrial", "segle xix", "segle xx", "democràc", "constituci"),
+            listOf("revoluci" to "Revolucions modernes", "guerra" to "Conflictes del segle XX", "romà" to "Món antic", "mitjana" to "Edat Mitjana", "clima" to "Geografia")),
+        Triple("cat", listOf("català", "catala", "ortograf", "sintaxi", "morfolog", "literatura", "verdaguer", "rodoreda", "accentuaci", "pronoms febles"),
+            listOf("ortograf" to "Ortografia", "sintaxi" to "Sintaxi", "literatura" to "Literatura catalana", "pronoms" to "Pronoms febles")),
+        Triple("esp", listOf("castell", "lengua", "español", "oración", "cervantes", "quijote", "lorca", "tilde", "gramática", "novela"),
+            listOf("oración" to "Sintaxis", "cervantes" to "Literatura", "tilde" to "Ortografía")),
+        Triple("eng", listOf("english", "anglés", "anglès", "grammar", "vocabulary", "essay", "past simple", "present perfect", "modal verb", "conditional", "passive voice"),
+            listOf("past" to "Verb Tenses", "modal" to "Modal Verbs", "essay" to "Writing", "vocabulary" to "Vocabulary")),
+        Triple("tec", listOf("tecnolog", "electròn", "arduino", "robòt", "disseny 3d", "transistor"),
+            listOf("arduino" to "Robòtica i Arduino", "electròn" to "Electrònica", "3d" to "Disseny 3D")),
+        Triple("dig", listOf("python", "kotlin", "javascript", "html", "algoritm", "ciberseguretat", "phishing", "digitalització"),
+            listOf("python" to "Programació", "phishing" to "Ciberseguretat")),
+        Triple("fra", listOf("français", "francès", "frances", "avoir", "être", "passé composé"),
+            listOf("passé" to "Passé Composé")),
+        Triple("ale", listOf("deutsch", "alemany", "alemán", "nominativ", "akkusativ"),
+            listOf("akkusativ" to "Artikel & Verben")),
+        Triple("ita", listOf("italiano", "italià", "essere", "avere", "presente indicativo"),
+            listOf("essere" to "Presente indicativo")),
+        Triple("eco", listOf("economia", "inflació", "pressupost", "canvas", "emprenedoria"),
+            listOf("inflació" to "Finances personals", "canvas" to "Empresa i model Canvas"))
     )
 
     var bestSubject: String? = null

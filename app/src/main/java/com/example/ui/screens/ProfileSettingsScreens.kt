@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import com.example.ui.theme.AccountTree
 import com.example.ui.theme.Logout
 import com.example.ui.theme.CalendarMonth
 import com.example.ui.theme.Campaign
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Lock
 import com.example.ui.theme.Palette
 import com.example.ui.theme.PrivacyTip
 import androidx.compose.material.icons.rounded.Settings
+import com.example.ui.theme.Timer
 import com.example.ui.theme.Visibility
 import com.example.ui.theme.VisibilityOff
 import com.example.ui.theme.WorkspacePremium
@@ -82,7 +84,9 @@ import com.example.R
 import com.example.data.AppSettings
 import com.example.data.db.UserProfileEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.data.model.ProjectInfo
+import com.example.ui.components.MascotAvatar
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
@@ -103,8 +107,11 @@ fun ProfileScreen(
     completedQuizzesCount: Int,
     currentPlanName: String,
     showSponsorBanner: Boolean,
+    equippedMascotId: String = "",
+    mascotBlendColorArgb: Long = MascotCatalog.DEFAULT_BLEND_ARGB,
     onOpenSettings: () -> Unit,
     onOpenNotes: () -> Unit,
+    onOpenStudyTools: () -> Unit = {},
     onOpenCalendar: () -> Unit,
     onOpenCommunication: () -> Unit,
     onOpenChallenges: () -> Unit,
@@ -128,7 +135,11 @@ fun ProfileScreen(
             PiuCard(containerColor = extras.yellowSoft.copy(alpha = 0.9f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(modifier = Modifier.clickable(onClick = onOpenMascotShop).testTag("profile_mascot_avatar")) {
-                        PiuMascot(mood = MascotMood.HAPPY, size = 80.dp)
+                        MascotAvatar(
+                            mascotId = equippedMascotId,
+                            blendColorArgb = mascotBlendColorArgb,
+                            size = 80.dp
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(user.fullName, style = MaterialTheme.typography.titleLarge, color = extras.onYellowSoft)
@@ -136,8 +147,8 @@ fun ProfileScreen(
                         Spacer(Modifier.height(4.dp))
                         Text("${user.level} · ${user.school}", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = extras.onYellowSoft)
                         Text(
-                            if (user.schoolLocation.isNotBlank()) user.schoolLocation
-                            else "${user.municipality}, ${user.comarca} (${user.province})",
+                            if (user.schoolLocation.isNotBlank()) "${user.schoolLocation} · ${user.dailyStudyMinutes} min/dia"
+                            else "${user.municipality}, ${user.comarca} · ${user.dailyStudyMinutes} min/dia",
                             style = MaterialTheme.typography.labelSmall,
                             color = extras.onYellowSoft.copy(alpha = 0.8f)
                         )
@@ -166,11 +177,12 @@ fun ProfileScreen(
         item {
             PiuCard {
                 ProfileRow(strings.myNotesRow, "Puja i organitza documents", Icons.Rounded.Description, onOpenNotes)
+                ProfileRow("Flashcards, esquemes i mapes", "Editor visual d'estudi i generació amb IA", Icons.Rounded.AccountTree, onOpenStudyTools, testTag = "open_study_tools_row")
                 ProfileRow(strings.myCalendarRow, "Exàmens, entregues i sessions", Icons.Rounded.CalendarMonth, onOpenCalendar)
                 ProfileRow(strings.teacherCommRow, "Consultes per assignatura", Icons.Rounded.Forum, onOpenCommunication)
-                ProfileRow(strings.socialRow, "Xat per correu (estil WhatsApp), arxius i duels", Icons.Rounded.Groups, onOpenSocial, testTag = "open_social_row")
-                ProfileRow("Mascotes i colors", "Desbloqueja PlumaGrafica, Borradog, Waka Paint i GATIA", Icons.Rounded.Palette, onOpenMascotShop, testTag = "open_mascot_shop_row")
-                ProfileRow(strings.challengesRow, "Constància, escuts de ratxa i premis", Icons.Rounded.EmojiEvents, onOpenChallenges)
+                ProfileRow(strings.socialRow, "Xat per correu (estil WhatsApp), rànquing i duels", Icons.Rounded.Groups, onOpenSocial, testTag = "open_social_row")
+                ProfileRow("Mascotes i colors", "Desbloqueja PiuSavi, Borradog, Waka Paint, PlumaGrafica i GATIA", Icons.Rounded.Palette, onOpenMascotShop, testTag = "open_mascot_shop_row")
+                ProfileRow(strings.challengesRow, "Reptes oberts i congeladors de ratxa", Icons.Rounded.EmojiEvents, onOpenChallenges)
                 ProfileRow("Duet local (demo)", "Reptes ràpids sense connexió", Icons.Rounded.Forum, onOpenFriendChallenge, testTag = "open_friend_challenge_row")
             }
         }
@@ -271,6 +283,7 @@ fun SettingsScreen(
     onRequestNotificationPermission: () -> Unit,
     onTestStreakNotification: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
+    onUpdateDailyStudyMinutes: (Int) -> Unit = {},
     onUpdateProfile: (String, String, String, String, String, String, String, Set<String>) -> Unit,
     onChangePassword: (String, String, (Boolean, String) -> Unit) -> Unit,
     onLogout: () -> Unit
@@ -353,7 +366,7 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     ProfileRow(
                         title = currentLanguage.nativeName,
-                        subtitle = if (currentLanguage.isRtl) strings.rtlBadge else "Català · Español · Galego · Euskara · Valencià · Aranès · EN · PT · AR",
+                        subtitle = if (currentLanguage.isRtl) strings.rtlBadge else "CA · ES · GL · EU · VAL · AR · EN · PT · FR · IT · DE · ZH · AR",
                         icon = Icons.Rounded.Language,
                         onClick = { showLanguageDialog = true },
                         testTag = "settings_language_row"
@@ -414,7 +427,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Personalization
+            // Personalization & Daily Study Goal
             item {
                 PiuCard {
                     Text("Personalització acadèmica", style = MaterialTheme.typography.titleMedium)
@@ -425,6 +438,21 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Edit,
                         onClick = { showEditProfile = true }
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Timer, contentDescription = null, tint = LocalPiuExtras.current.iconAccent)
+                        Text("Objectiu diari per activar ratxa (${user.dailyStudyMinutes} min)", style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(10, 15, 25, 45, 60).forEach { mins ->
+                            FilterChip(
+                                selected = user.dailyStudyMinutes == mins,
+                                onClick = { onUpdateDailyStudyMinutes(mins) },
+                                label = { Text("$mins min") }
+                            )
+                        }
+                    }
                 }
             }
 

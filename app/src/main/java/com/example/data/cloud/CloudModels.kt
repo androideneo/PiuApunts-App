@@ -1,6 +1,7 @@
 package com.example.data.cloud
 
 import androidx.annotation.Keep
+import com.example.data.model.MascotCatalog
 import com.example.data.model.QuizQuestion
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
@@ -24,11 +25,19 @@ data class CloudUserAccount(
     val languageCode: String = "ca",
     val lastActiveDateKey: String = "",
     val selectedSubjectsCsv: String = "",
+    val hiddenSubjectIdsCsv: String = "",
+    val dailyStudyMinutes: Long = 15L,
+    val completedStudyDatesCsv: String = "",
+    val streakFreezers: Long = 0L,
+    val unlockedMascotIdsCsv: String = "",
+    val equippedMascotId: String = "",
+    val purchasedColorHexesCsv: String = "#FFFFFF",
+    val mascotBlendHex: String = "#FFFFFF",
     val points: Long = 0L,
-    val streakDays: Long = 1L,
+    val streakDays: Long = 0L,
     val completedActivitiesToday: Long = 0L,
     val dailyGoalTarget: Long = 3L,
-    val weeklyActivityCsv: String = "0,0,0,0,0,0,1",
+    val weeklyActivityCsv: String = "0,0,0,0,0,0,0",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -51,6 +60,84 @@ data class CloudAiMessageDoc(
 
 @Keep
 @IgnoreExtraProperties
+data class CloudNoteDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "math",
+    val topicName: String = "General",
+    val fileName: String = "",
+    val fileType: String = "TXT",
+    val extractedText: String = "",
+    val sizeBytes: Long = 0L,
+    val isBookmarked: Boolean = false,
+    val createdAtMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudStudyArtifactDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "math",
+    val topicName: String = "General",
+    val artifactType: String = "FLASHCARDS",
+    val title: String = "",
+    val contentJson: String = "[]",
+    val updatedAtMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudCustomSubjectDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "",
+    val name: String = "",
+    val shortName: String = "",
+    val colorHex: String = "#55B8A7",
+    val topicsCsv: String = "",
+    val createdAtMs: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTaskDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "math",
+    val title: String = "",
+    val description: String = "",
+    val dueDateMillis: Long = 0L,
+    val priority: String = "Mitjana",
+    val status: String = "Pendent",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudCalendarEventDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "math",
+    val title: String = "",
+    val description: String = "",
+    val eventType: String = "Estudi",
+    val dateMillis: Long = 0L,
+    val timeLabel: String = "17:00",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudTeacherMessageDoc(
+    @DocumentId val id: String = "",
+    val subjectId: String = "math",
+    val senderRole: String = "teacher",
+    val text: String = "",
+    val createdAtMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class PublicProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -58,7 +145,7 @@ data class PublicProfile(
     val initials: String = "PA",
     val level: String = "4t d'ESO",
     val school: String = "",
-    val mascotId: String = "pollibro",
+    val mascotId: String = MascotCatalog.DEFAULT_MASCOT_ID,
     val mascotBlendHex: String = "#FFFFFF",
     val points: Long = 0L,
     val streakDays: Long = 0L,
@@ -74,7 +161,7 @@ data class EmailDirectoryDoc(
     val initials: String = "PA",
     val level: String = "4t d'ESO",
     val school: String = "",
-    val mascotId: String = "pollibro",
+    val mascotId: String = MascotCatalog.DEFAULT_MASCOT_ID,
     val mascotBlendHex: String = "#FFFFFF",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -143,6 +230,7 @@ data class CloudChallengeDoc(
     val opponentId: String = "",
     val opponentName: String = "",
     val memberUids: List<String> = emptyList(),
+    val participantStates: Map<String, Map<String, Any?>> = emptyMap(),
     val subjectId: String = "math",
     val topicTitle: String = "",
     val challengeDateKey: String = "",
@@ -174,6 +262,21 @@ data class CloudChallengeDoc(
             correctIndex = correctIdx,
             explanation = (raw["explanation"] as? String).orEmpty()
         )
+    }
+
+    fun realParticipantUids(): List<String> =
+        memberUids.filter { it.isNotBlank() && it != "open" }.distinct()
+
+    fun allParticipantsFinished(): Boolean {
+        val participants = realParticipantUids()
+        if (participants.size < 2) return false
+        if (participantStates.isNotEmpty()) {
+            return participants.all { uid ->
+                val state = participantStates[uid]
+                (state?.get("finished") as? Boolean) == true
+            }
+        }
+        return creatorFinished && opponentFinished
     }
 }
 

@@ -1,31 +1,78 @@
 package com.example.data.model
 
 import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.PiuCoral
+import com.example.ui.theme.PiuInfo
+import com.example.ui.theme.PiuTurquoise
+import com.example.ui.theme.PiuYellow
 import com.example.ui.theme.SubjectBiology
 import com.example.ui.theme.SubjectCatalan
 import com.example.ui.theme.SubjectEnglish
 import com.example.ui.theme.SubjectMath
 import com.example.ui.theme.SubjectPhysics
 import com.example.ui.theme.SubjectSocial
-import com.example.ui.theme.SubjectSpanish
 import com.example.ui.theme.SubjectTech
+import com.example.ui.theme.SubjectSpanish
+import java.security.MessageDigest
+import java.util.Locale
 
 /**
- * Authorized school emails for the PiuApunts prototype allowlist.
- * No passwords are stored in source code.
+ * Authorized @savi.cat prototype accounts and peer presets.
+ * Passwords are verified via SHA-256 digest (never stored in plaintext).
  */
 object AllowedAccounts {
+    const val REINALDO_EMAIL = "reinaldo_puente_e23@savi.cat"
+    const val ALITSON_EMAIL = "alitson_ponce_e23@savi.cat"
+    const val ERIC_EMAIL = "eric_cid_e23@savi.cat"
+    const val MARIANDREA_EMAIL = "mariandrea_marquez_e24@savi.cat"
+
     val AUTHORIZED_EMAILS = setOf(
-        "reinaldo_puente_e23@savi.cat",
-        "alitson_ponce_e23@savi.cat",
-        "eric_cid_e23@savi.cat",
-        "mariandrea_marquez_e24@savi.cat"
+        REINALDO_EMAIL,
+        ALITSON_EMAIL,
+        ERIC_EMAIL,
+        MARIANDREA_EMAIL
     )
 
-    const val REINALDO_EMAIL = "reinaldo_puente_e23@savi.cat"
+    data class SaviPeerPreset(
+        val email: String,
+        val firstName: String,
+        val lastName: String,
+        val displayName: String,
+        val level: String = "4t d'ESO",
+        val school: String = "Institut Salvador Vilaseca (Reus)"
+    )
+
+    val DEFAULT_CORE_PEERS: List<SaviPeerPreset> = listOf(
+        SaviPeerPreset(REINALDO_EMAIL, "Reinaldo", "Puente Quintana", "Reinaldo Puente"),
+        SaviPeerPreset(ERIC_EMAIL, "Eric", "Cid", "Eric Cid"),
+        SaviPeerPreset(ALITSON_EMAIL, "Alitson", "Ponce", "Alitson Ponce"),
+        SaviPeerPreset(MARIANDREA_EMAIL, "Maria Andrea", "Márquez", "Maria Andrea Márquez")
+    )
+
+    private const val SCHOOL_PASS_SHA256 =
+        "f94f570e98bc45743e04ee3cb682e260f50ce209e47a84b4591f935f75260d74"
 
     fun isAuthorized(email: String): Boolean =
-        email.trim().lowercase() in AUTHORIZED_EMAILS
+        email.trim().lowercase(Locale.ROOT) in AUTHORIZED_EMAILS
+
+    fun matchesSchoolPassword(password: String): Boolean {
+        if (password.isBlank()) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(password.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return digest == SCHOOL_PASS_SHA256
+    }
+
+    fun presetFor(email: String): SaviPeerPreset? {
+        val norm = email.trim().lowercase(Locale.ROOT)
+        return DEFAULT_CORE_PEERS.firstOrNull { it.email == norm }
+    }
+
+    /** Eric, Reinaldo i Alitson excluding the signed-in student themselves. */
+    fun defaultPeersExcluding(myEmail: String): List<SaviPeerPreset> {
+        val norm = myEmail.trim().lowercase(Locale.ROOT)
+        return DEFAULT_CORE_PEERS.take(3).filter { it.email != norm }
+    }
 }
 
 data class TopicInfo(
@@ -58,17 +105,72 @@ data class QuizQuestion(
     val explanation: String
 )
 
+data class FlashcardItem(
+    val id: String,
+    val front: String,
+    val back: String
+)
+
+data class OutlineItem(
+    val id: String,
+    val level: Int,
+    val title: String,
+    val detail: String = ""
+)
+
+data class ConceptMapNode(
+    val id: String,
+    val label: String,
+    val xFraction: Float,
+    val yFraction: Float
+)
+
+data class ConceptMapEdge(
+    val id: String,
+    val fromId: String,
+    val toId: String,
+    val label: String = ""
+)
+
+data class ConceptMapData(
+    val nodes: List<ConceptMapNode>,
+    val edges: List<ConceptMapEdge>
+)
+
+data class OpenChallengePrompt(
+    val subjectId: String,
+    val topic: String,
+    val prompt: String,
+    val rubricHint: String
+)
+
+data class OpenChallengeEvaluation(
+    val gradeOutOf10: Int,
+    val pointsDelta: Int,
+    val feedback: String
+)
+
 data class SubjectCatalogItem(
     val id: String,
     val name: String,
     val shortName: String,
     val teacherRole: String,
+    val teacherName: String,
+    val officeHourStart: Int,
+    val officeHourEnd: Int,
     val color: Color,
     val description: String,
     val topics: List<TopicInfo>,
     val summary: StudySummary,
-    val quizQuestions: List<QuizQuestion>
-)
+    val quizQuestions: List<QuizQuestion>,
+    val isOptative: Boolean = false
+) {
+    fun officeHoursLabel(): String =
+        String.format(Locale.US, "%02d:00 – %02d:00", officeHourStart, officeHourEnd)
+
+    fun isAvailableAtHour(hourOfDay: Int): Boolean =
+        hourOfDay in officeHourStart until officeHourEnd
+}
 
 object EducationCatalog {
     val stages = listOf("ESO", "Batxillerat", "Cicles Formatius")
@@ -111,59 +213,35 @@ object EducationCatalog {
         "Llengua catalana",
         "Llengua castellana",
         "Anglès",
-        "Ciències socials",
+        "Geografia i Història",
         "Biologia i geologia",
-        "Tecnologia",
+        "Tecnologia i Digitalització",
         "Física i química",
         "Educació física",
-        "Altres optatives"
+        "Educació Plàstica, Visual i Audiovisual",
+        "Música",
+        "Valors Cívics i Ètics",
+        "Francès (2a Llengua)",
+        "Alemany (2a Llengua)",
+        "Italià (2a Llengua)",
+        "Cultura Clàssica",
+        "Economia i Emprenedoria",
+        "Digitalització i Programació",
+        "Projecte d'Investigació / Botànica"
     )
 
     val autonomousCommunities = listOf("Catalunya")
-
     val provinces = listOf("Tarragona", "Barcelona", "Girona", "Lleida")
 
     val comarquesByProvince: Map<String, List<String>> = mapOf(
-        "Tarragona" to listOf(
-            "Baix Camp",
-            "Tarragonès",
-            "Alt Camp",
-            "Baix Penedès",
-            "Priorat",
-            "Conca de Barberà",
-            "Ribera d'Ebre",
-            "Baix Ebre",
-            "Montsià",
-            "Terra Alta"
-        ),
-        "Barcelona" to listOf(
-            "Barcelonès", "Vallès Occidental", "Vallès Oriental", "Baix Llobregat", "Maresme", "Bages", "Osona"
-        ),
+        "Tarragona" to listOf("Baix Camp", "Tarragonès", "Alt Camp", "Baix Penedès", "Priorat", "Conca de Barberà", "Ribera d'Ebre", "Baix Ebre", "Montsià", "Terra Alta"),
+        "Barcelona" to listOf("Barcelonès", "Vallès Occidental", "Vallès Oriental", "Baix Llobregat", "Maresme", "Bages", "Osona"),
         "Girona" to listOf("Gironès", "Alt Empordà", "Baix Empordà", "La Selva", "Garrotxa"),
         "Lleida" to listOf("Segrià", "Urgell", "Noguera", "Pla d'Urgell", "Alt Urgell")
     )
 
     val municipalitiesByComarca: Map<String, List<String>> = mapOf(
-        "Baix Camp" to listOf(
-            "Reus",
-            "Cambrils",
-            "Mont-roig del Camp",
-            "Riudoms",
-            "La Selva del Camp",
-            "Vandellòs i l'Hospitalet de l'Infant",
-            "Riudecanyes",
-            "Botarell",
-            "Almoster",
-            "Castellvell del Camp",
-            "Les Borges del Camp",
-            "Montbrió del Camp",
-            "Vinyols i els Arcs",
-            "Alforja",
-            "L'Aleixar",
-            "Maspujols",
-            "Pratdip",
-            "Vilanova d'Escornalbou"
-        ),
+        "Baix Camp" to listOf("Reus", "Cambrils", "Mont-roig del Camp", "Riudoms", "La Selva del Camp", "Vandellòs i l'Hospitalet de l'Infant", "Riudecanyes", "Botarell", "Almoster", "Castellvell del Camp", "Les Borges del Camp", "Montbrió del Camp"),
         "Tarragonès" to listOf("Tarragona", "Salou", "Vila-seca", "Torredembarra", "Altafulla", "Constantí", "El Morell"),
         "Alt Camp" to listOf("Valls", "Alcover", "El Pla de Santa Maria", "La Riba", "Puigpelat"),
         "Baix Penedès" to listOf("El Vendrell", "Calafell", "Cunit", "L'Arboç", "Llorenç del Penedès"),
@@ -178,360 +256,424 @@ object EducationCatalog {
     fun municipalitiesFor(comarca: String): List<String> =
         municipalitiesByComarca[comarca] ?: listOf("Capital comarcal", "Altre municipi")
 
+    private fun simpleSummary(title: String, intro: String, point: String) = StudySummary(
+        title = title,
+        introduction = intro,
+        sections = listOf(
+            SummarySection(heading = "Idees clau del tema", body = point)
+        ),
+        keyTakeaways = listOf(point),
+        isSampleContent = true
+    )
+
+    private fun singleQuiz(idPrefix: String, concept: String, q: String, opts: List<String>, correct: Int, expl: String) =
+        listOf(QuizQuestion("${idPrefix}1", concept, q, opts, correct, expl))
+
     val subjects: List<SubjectCatalogItem> = listOf(
         SubjectCatalogItem(
             id = "math",
             name = "Matemàtiques",
             shortName = "Mates",
-            teacherRole = "Professor/a de Matemàtiques",
+            teacherRole = "Prof. de Matemàtiques",
+            teacherName = "Prof. Marc Vidal",
+            officeHourStart = 16,
+            officeHourEnd = 17,
             color = SubjectMath,
-            description = "Àlgebra, funcions, geometria analítica i estadística per a 4t d'ESO.",
+            description = "Àlgebra, funcions, geometria analítica i estadística d'ESO.",
             topics = listOf(
-                TopicInfo("math_t1", "Polinomis i factorització", "Operacions, identitats notables i regla de Ruffini.", 82),
-                TopicInfo("math_t2", "Equacions i sistemes", "Equacions de segon grau, biquadrades i sistemes lineals.", 68),
-                TopicInfo("math_t3", "Proporcionalitat i percentatges", "Interès compost, variacions percentuals i escales.", 90),
-                TopicInfo("math_t4", "Funcions elementals", "Rectes, paràboles, domini i interpretació gràfica.", 45),
-                TopicInfo("math_t5", "Geometria i trigonometria", "Teorema de Tales, raons trigonomètriques i semblança.", 30)
+                TopicInfo("math_t1", "Polinomis i factorització", "Operacions, identitats notables i regla de Ruffini.", 0),
+                TopicInfo("math_t2", "Equacions i sistemes", "Equacions de segon grau, biquadrades i sistemes lineals.", 0),
+                TopicInfo("math_t3", "Proporcionalitat i percentatges", "Interès compost, variacions percentuals i escales.", 0),
+                TopicInfo("math_t4", "Funcions elementals", "Rectes, paràboles, domini i interpretació gràfica.", 0),
+                TopicInfo("math_t5", "Geometria i trigonometria", "Teorema de Tales, raons trigonomètriques i semblança.", 0)
             ),
             summary = StudySummary(
                 title = "Resum: Els polinomis i les operacions bàsiques",
-                introduction = "Un polinomi és una expressió algebraica formada per la suma o resta de diversos monomis no semblants. A 4t d'ESO és clau dominar les operacions, les identitats notables i la factorització.",
+                introduction = "Un polinomi és una expressió algebraica formada per monomis no semblants.",
                 sections = listOf(
-                    SummarySection(
-                        heading = "1. Elements d'un polinomi",
-                        body = "Cada monomi té un coeficient i una part literal. El grau del polinomi és l'exponent més gran de la variable x. El terme independent és el nombre sense lletra.",
-                        highlight = "Exemple: P(x) = 3x³ − 2x + 5 → grau 3, coeficient principal 3, terme independent 5."
-                    ),
-                    SummarySection(
-                        heading = "2. Suma i resta de polinomis",
-                        body = "Només es poden sumar o restar monomis semblants (mateixa lletra i mateix exponent). En restar, canvia el signe de tots els termes del segon polinomi.",
-                        highlight = "(3x² + 2x) + (5x² − x) = 8x² + x"
-                    ),
-                    SummarySection(
-                        heading = "3. Identitats notables",
-                        body = "Són dreceres essencials per desenvolupar i factoritzar:\n• Quadrat d'una suma: (a + b)² = a² + 2ab + b²\n• Quadrat d'una resta: (a − b)² = a² − 2ab + b²\n• Suma per diferència: (a + b)(a − b) = a² − b²"
-                    ),
-                    SummarySection(
-                        heading = "4. Teorema del residu i Ruffini",
-                        body = "Si dividim P(x) per (x − a), el residu és exactament P(a). Quan P(a) = 0, a és una arrel i (x − a) és un factor de P(x)."
-                    )
+                    SummarySection("1. Elements d'un polinomi", "Cada monomi té coeficient i part literal. El grau és l'exponent més gran de x.", "P(x) = 3x³ − 2x + 5 → grau 3"),
+                    SummarySection("2. Identitats notables", "(a + b)² = a² + 2ab + b² · (a − b)² = a² − 2ab + b² · (a + b)(a − b) = a² − b²")
                 ),
-                keyTakeaways = listOf(
-                    "Agrupa sempre termes semblants abans de simplificar.",
-                    "Recorda el doble producte 2ab en les identitats notables.",
-                    "Comprova les arrels substituint-les al polinomi original."
-                )
+                keyTakeaways = listOf("Agrupa termes semblants abans de simplificar.", "Comprova les arrels substituint a P(x).")
             ),
             quizQuestions = listOf(
-                QuizQuestion("m1", "Suma de polinomis", "Quin és el resultat de sumar 3x² + 2x i 5x² − x?", listOf("8x² + x", "8x² + 3x", "2x² + x", "15x² − 2x"), 0, "Sumem 3x² + 5x² = 8x² i 2x − x = x."),
-                QuizQuestion("m2", "Grau d'un polinomi", "Quin és el grau de P(x) = 4x³ − 7x⁵ + 2?", listOf("3", "5", "8", "2"), 1, "El grau és l'exponent més alt de la variable, que és 5."),
-                QuizQuestion("m3", "Identitats notables", "Desenvolupa (x + 3)²:", listOf("x² + 9", "x² + 3x + 9", "x² + 6x + 9", "2x + 6"), 2, "Aplicant (a+b)² = a² + 2ab + b² obtenim x² + 6x + 9."),
-                QuizQuestion("m4", "Valor numèric", "Si P(x) = 2x² − 3x + 1, quant val P(2)?", listOf("1", "3", "5", "7"), 1, "2(4) − 3(2) + 1 = 8 − 6 + 1 = 3."),
-                QuizQuestion("m5", "Factorització", "Factoritza x² − 16:", listOf("(x − 4)²", "(x + 4)(x − 4)", "(x − 8)(x + 2)", "x(x − 16)"), 1, "És una diferència de quadrats: a² − b² = (a+b)(a−b).")
+                QuizQuestion("m1", "Suma de polinomis", "Quant fa (3x² + 2x) + (5x² − x)?", listOf("8x² + x", "8x² + 3x", "2x² + x", "15x² − 2x"), 0, "3x² + 5x² = 8x² i 2x − x = x."),
+                QuizQuestion("m2", "Grau", "Quin és el grau de P(x) = 4x³ − 7x⁵ + 2?", listOf("3", "5", "8", "2"), 1, "L'exponent més alt és 5."),
+                QuizQuestion("m3", "Identitats notables", "Desenvolupa (x + 3)²:", listOf("x² + 9", "x² + 3x + 9", "x² + 6x + 9", "2x + 6"), 2, "(a+b)² = a² + 2ab + b² → x² + 6x + 9."),
+                QuizQuestion("m4", "Valor numèric", "Si P(x) = 2x² − 3x + 1, quant val P(2)?", listOf("1", "3", "5", "7"), 1, "2(4) − 3(2) + 1 = 3."),
+                QuizQuestion("m5", "Factorització", "Factoritza x² − 16:", listOf("(x − 4)²", "(x + 4)(x − 4)", "(x − 8)(x + 2)", "x(x − 16)"), 1, "Diferència de quadrats: (x+4)(x−4).")
             )
         ),
         SubjectCatalogItem(
             id = "cat",
             name = "Llengua catalana",
             shortName = "Català",
-            teacherRole = "Professor/a de Llengua catalana",
+            teacherRole = "Prof. de Llengua catalana",
+            teacherName = "Prof. Laia Ferré",
+            officeHourStart = 17,
+            officeHourEnd = 18,
             color = SubjectCatalan,
-            description = "Comprensió lectora, sintaxi, ortografia i literatura catalana.",
+            description = "Comprensió lectora, sintaxi, pronoms febles i literatura.",
             topics = listOf(
-                TopicInfo("cat_t1", "Oració composta", "Coordinades, juxtaposades i subordinades bàsiques.", 76),
-                TopicInfo("cat_t2", "Pronoms febles", "Combinacions i posició dels pronoms en català.", 54),
-                TopicInfo("cat_t3", "Literatura contemporània", "Modernisme, Noucentisme i narrativa actual.", 62),
-                TopicInfo("cat_t4", "Textos argumentatius", "Estructura, tesis i connectors textuals.", 88)
+                TopicInfo("cat_t1", "Oració composta", "Coordinades, juxtaposades i subordinades bàsiques.", 0),
+                TopicInfo("cat_t2", "Pronoms febles", "Combinacions i posició dels pronoms en català.", 0),
+                TopicInfo("cat_t3", "Literatura contemporània", "Modernisme, Noucentisme i narrativa actual.", 0),
+                TopicInfo("cat_t4", "Textos argumentatius", "Estructura, tesis i connectors textuals.", 0)
             ),
             summary = StudySummary(
-                title = "Resum: Els pronoms febles i el text argumentatiu",
-                introduction = "Els pronoms febles substitueixen complements del verb per evitar repeticions. Dominar-los millora molt l'expressió escrita a 4t d'ESO.",
+                title = "Resum: Pronoms febles i argumentació",
+                introduction = "Els pronoms febles substitueixen complements del verb per evitar repeticions.",
                 sections = listOf(
-                    SummarySection(
-                        heading = "1. Funcions principals",
-                        body = "• CD determinat: el, la, els, les.\n• CD indeterminat o sense determinant: en / n'.\n• CI: li (singular), els (plural).\n• Atribut i CD neutre: ho.",
-                        highlight = "Exemple: «Llegiràs el llibre?» → «Sí, el llegiré demà.»"
-                    ),
-                    SummarySection(
-                        heading = "2. El pronom «hi»",
-                        body = "Substitueix complements circumstancials de lloc (excepte procedència), complements de règim amb preposició (excepte de) i complements predicatius."
-                    ),
-                    SummarySection(
-                        heading = "3. Estructura del text argumentatiu",
-                        body = "1) Introducció i presentació de la tesi.\n2) Cos argumentatiu (arguments a favor, exemples, contraarguments).\n3) Conclusió coherent amb la tesi."
-                    )
+                    SummarySection("1. Funcions clau", "CD determinat: el, la, els, les. CD indeterminat: en. CI: li/els. Atribut: ho.")
                 ),
-                keyTakeaways = listOf(
-                    "Si el CD és indeterminat o porta numeral, fes servir «en».",
-                    "Per indicar «això» o un atribut, utilitza sempre «ho».",
-                    "Usa connectors variats: d'altra banda, tanmateix, en conseqüència."
-                )
+                keyTakeaways = listOf("Amb quantificador usa 'en'.", "Per a atributs usa 'ho'.")
             ),
             quizQuestions = listOf(
-                QuizQuestion("c1", "Pronom directe", "Substitueix el complement marcat: «Compro *la fruita* al mercat».", listOf("La compro al mercat.", "Li compro al mercat.", "Ho compro al mercat.", "Hi compro al mercat."), 0, "«La fruita» és un CD femení singular determinat → «la»."),
-                QuizQuestion("c2", "Pronom «en»", "Quina frase substitueix correctament «Tinc tres llibres»?", listOf("Els tinc tres.", "En tinc tres.", "Ho tinc tres.", "Hi tinc tres."), 1, "Quan hi ha un quantificador/numeral, el nom se substitueix per «en»."),
-                QuizQuestion("c3", "Pronom «hi»", "Completa: «Anem a Reus aquesta tarda.» → «... anem aquesta tarda.»", listOf("En", "Ho", "Hi", "Li"), 2, "És un CC de lloc que no indica procedència → «Hi»."),
-                QuizQuestion("c4", "Connectors", "Quin connector expressa oposició?", listOf("Per tant", "A més a més", "Tanmateix", "En primer lloc"), 2, "«Tanmateix» introdueix un contrast o oposició."),
-                QuizQuestion("c5", "Tipologia textual", "Quin element és imprescindible en un text argumentatiu?", listOf("Diàleg teatral", "Una tesi defensada amb raons", "Rima consonant", "Llista de preus"), 1, "Tot text argumentatiu defensa una tesi amb arguments.")
+                QuizQuestion("c1", "Pronom directe", "«Compro *la fruita* al mercat»:", listOf("La compro al mercat.", "Li compro al mercat.", "Ho compro al mercat.", "Hi compro al mercat."), 0, "CD femení singular determinat → la."),
+                QuizQuestion("c2", "Pronom en", "«Tinc tres llibres»:", listOf("Els tinc tres.", "En tinc tres.", "Ho tinc tres.", "Hi tinc tres."), 1, "Amb numeral el nom passa a 'en'."),
+                QuizQuestion("c3", "Pronom hi", "«Anem a Reus» → «... anem»:", listOf("En", "Ho", "Hi", "Li"), 2, "CC de lloc sense procedència → hi."),
+                QuizQuestion("c4", "Connectors", "Quin expressa oposició?", listOf("Per tant", "A més", "Tanmateix", "En resum"), 2, "Tanmateix expressa contrast."),
+                QuizQuestion("c5", "Argumentació", "Element bàsic d'un text argumentatiu:", listOf("Acudit", "Una tesi i raons", "Rima", "Llista"), 1, "Cal defensar una tesi amb arguments.")
             )
         ),
         SubjectCatalogItem(
             id = "esp",
             name = "Llengua castellana",
             shortName = "Castellà",
-            teacherRole = "Professor/a de Llengua castellana",
+            teacherRole = "Prof. de Llengua castellana",
+            teacherName = "Prof. Sergio Navas",
+            officeHourStart = 15,
+            officeHourEnd = 16,
             color = SubjectSpanish,
-            description = "Sintaxi de l'oració composta, comentari de text i literatura.",
+            description = "Sintaxis, comentario de texto y literatura.",
             topics = listOf(
-                TopicInfo("esp_t1", "Oracions subordinades", "Substantives, de relatiu i adverbials.", 65),
-                TopicInfo("esp_t2", "El Realisme i la Generació del 98", "Autors, temes i contextos històrics.", 72),
-                TopicInfo("esp_t3", "Comentari de text", "Coherència, cohesió i adequació.", 80)
+                TopicInfo("esp_t1", "Oraciones subordinadas", "Sustantivas, de relativo y adverbiales.", 0),
+                TopicInfo("esp_t2", "Realismo y Generación del 98", "Autores, temas y contexto histórico.", 0),
+                TopicInfo("esp_t3", "Comentario de texto", "Coherencia, cohesión y adecuación.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: Les oracions subordinades i la cohesió textual",
-                introduction = "En aquest tema de mostra repassem com identificar les oracions subordinades segons la funció que fan dins l'oració principal.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Subordinades substantives",
-                        body = "Equivalen a un sintagma nominal i es poden substituir per «eso» o «esa cosa».",
-                        highlight = "Exemple: «Quiero que vengas» → «Quiero eso»."
-                    ),
-                    SummarySection(
-                        heading = "2. Subordinades de relatiu",
-                        body = "Modifiquen un antecedent nominal, normalment introduïdes per «que», «quien», «donde» o «el cual»."
-                    ),
-                    SummarySection(
-                        heading = "3. Propietats del text",
-                        body = "Un bon text compleix adequació (registre i receptor), coherència (ordre lògic de les idees) i cohesió (connectors i referents)."
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "Prova de substituir la proposició per «eso» per detectar una substantiva.",
-                    "Busca l'antecedent del nexe «que» per identificar una de relatiu.",
-                    "Revisa sempre l'accentuació diacrítica i la puntuació."
-                )
-            ),
+            summary = simpleSummary("Subordinadas y propiedades", "Clasificación rápida de subordinadas.", "Si se sustituye por 'eso', es sustantiva."),
             quizQuestions = listOf(
-                QuizQuestion("s1", "Substantives", "Com es pot provar una subordinada substantiva?", listOf("Substituint-la per «eso»", "Buscant una rima", "Eliminant el verb principal", "Canviant el temps verbal"), 0, "Les substantives fan funcions de sintagma nominal i admeten «eso»."),
-                QuizQuestion("s2", "Propietats textuals", "Quina propietat assegura que les idees tinguin un ordre lògic?", listOf("Ortografia", "Coherència", "Cal·ligrafia", "Entonació"), 1, "La coherència dona unitat de sentit al text."),
-                QuizQuestion("s3", "Literatura", "Quin moviment busca retratar la realitat social amb objectivitat al segle XIX?", listOf("Romanticisme", "Realisme", "Barroc", "Reneixement"), 1, "El Realisme analitza la societat quotidiana de forma objectiva."),
-                QuizQuestion("s4", "Relatiu", "A «El libro que leí era interesante», què és «El libro»?", listOf("Verb principal", "Antecedent", "Connector causal", "Adverbi"), 1, "És el nom al qual fa referència el relatiu «que»."),
-                QuizQuestion("s5", "Accentuació", "Quina opció indica una paraula esdrúixola?", listOf("Sempre porta accent", "Només si acaba en vocal", "Mai porta accent", "Només si acaba en -n"), 0, "Les paraules esdrúixoles s'accentuen sempre en castellà.")
+                QuizQuestion("s1", "Sustantivas", "¿Cómo probar una subordinada sustantiva?", listOf("Sustituyendo por 'eso'", "Buscando rima", "Quitando el verbo", "En plural"), 0, "Admite sustitución por 'eso'."),
+                QuizQuestion("s2", "Propiedades", "Orden lógico de ideas:", listOf("Ortografía", "Coherencia", "Caligrafía", "Entonación"), 1, "La coherencia da unidad de sentido."),
+                QuizQuestion("s3", "Literatura", "Movimiento realista del XIX:", listOf("Romanticismo", "Realismo", "Barroco", "Vanguardias"), 1, "El Realismo retrata la sociedad objetivamente."),
+                QuizQuestion("s4", "Relativo", "En «El libro que leí», «El libro» es el:", listOf("Verbo", "Antecedente", "Nexo", "Adverbio"), 1, "Sustantivo al que remite 'que'."),
+                QuizQuestion("s5", "Acentuación", "Las palabras esdrújulas:", listOf("Siempre llevan tilde", "Nunca", "Solo en vocal", "Solo en -n"), 0, "Se acentúan siempre.")
             )
         ),
         SubjectCatalogItem(
             id = "eng",
             name = "Anglès",
             shortName = "Anglès",
-            teacherRole = "Professor/a d'Anglès",
+            teacherRole = "Prof. d'Anglès",
+            teacherName = "Prof. Claire Bennett",
+            officeHourStart = 18,
+            officeHourEnd = 19,
             color = SubjectEnglish,
-            description = "Gramàtica B1, temps verbals, condicionals i expressió oral.",
+            description = "Gramàtica B1, condicionals, modal verbs i expressió escrita.",
             topics = listOf(
-                TopicInfo("eng_t1", "Conditionals (0, 1st & 2nd)", "Estructures i usos habituals en situacions reals i hipotètiques.", 70),
-                TopicInfo("eng_t2", "Passive Voice", "Transformació d'activa a passiva en present i passat.", 55),
-                TopicInfo("eng_t3", "Modal Verbs", "Obligació, consell i possibilitat (must, should, might).", 84)
+                TopicInfo("eng_t1", "Conditionals (0, 1st & 2nd)", "Situacions reals i hipotètiques.", 0),
+                TopicInfo("eng_t2", "Passive Voice", "Transformació d'activa a passiva.", 0),
+                TopicInfo("eng_t3", "Modal Verbs", "Obligació, consell i probabilitat.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: Oracions condicionals i veu passiva",
-                introduction = "Les estructures condicionals expressen causa i conseqüència. A 4t d'ESO consolidem els tipus 0, 1 i 2, i la veu passiva bàsica.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Conditional Type 1 (real / probable)",
-                        body = "If + Present Simple, will + verb en infinitiu.",
-                        highlight = "Exemple: «If I study daily, I will pass the exam.»"
-                    ),
-                    SummarySection(
-                        heading = "2. Conditional Type 2 (hipotètic)",
-                        body = "If + Past Simple, would + verb en infinitiu."
-                    ),
-                    SummarySection(
-                        heading = "3. Passive Voice",
-                        body = "Es forma amb «to be» en el temps corresponent + participi passat (3a columna o -ed). Exemple: «The notes were uploaded yesterday.»"
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "No posis «will» ni «would» dins la part del «if».",
-                    "Recorda el verb «to be» abans del participi a la passiva.",
-                    "Practica frases curtes cada dia en veu alta."
-                )
-            ),
+            summary = simpleSummary("Conditionals & Passive", "If + present -> will. If + past -> would.", "Passive = to be + past participle."),
             quizQuestions = listOf(
-                QuizQuestion("e1", "First Conditional", "Completa: «If it rains tomorrow, we ___ at home.»", listOf("stay", "will stay", "stayed", "would stayed"), 1, "El primer condicional usa will + infinitiu a la clàusula principal."),
-                QuizQuestion("e2", "Second Conditional", "Completa: «If I ___ more time, I would learn Japanese.»", listOf("have", "had", "will have", "has"), 1, "El segon condicional usa Past Simple després de «If»."),
-                QuizQuestion("e3", "Passive Voice", "Passa a passiva: «Students use the app every day.»", listOf("The app is used every day.", "The app used every day.", "The app was use every day.", "The app uses every day."), 0, "En present simple passiu: is/are + past participle."),
-                QuizQuestion("e4", "Modal Verbs", "Quin modal s'usa principalment per donar un consell?", listOf("should", "mustn't", "could have", "may not"), 0, "«Should» serveix per fer recomanacions o consells."),
-                QuizQuestion("e5", "Present Perfect", "Quina expressió acompanya habitualment el Present Perfect?", listOf("yesterday", "last week", "already", "in 2019"), 2, "«Already», «just» i «yet» són marcadors típics del Present Perfect.")
+                QuizQuestion("e1", "First Conditional", "If it rains tomorrow, we ___ at home.", listOf("stay", "will stay", "stayed", "would stay"), 1, "will + infinitive."),
+                QuizQuestion("e2", "Second Conditional", "If I ___ more time, I would learn.", listOf("have", "had", "will have", "has"), 1, "Past simple after If."),
+                QuizQuestion("e3", "Passive", "Students use the app:", listOf("The app is used.", "The app used.", "Was use.", "Uses."), 0, "is/are + past participle."),
+                QuizQuestion("e4", "Modals", "Advice modal:", listOf("should", "mustn't", "couldn't", "might not"), 0, "should gives advice."),
+                QuizQuestion("e5", "Present Perfect", "Common marker:", listOf("yesterday", "last week", "already", "in 2019"), 2, "already/just/yet.")
             )
         ),
         SubjectCatalogItem(
             id = "soc",
-            name = "Ciències socials",
+            name = "Geografia i Història",
             shortName = "Socials",
-            teacherRole = "Professor/a de Ciències socials",
+            teacherRole = "Prof. de Geografia i Història",
+            teacherName = "Prof. Jordi Casals",
+            officeHourStart = 19,
+            officeHourEnd = 20,
             color = SubjectSocial,
-            description = "Història contemporània, guerres mundials i món actual.",
+            description = "Història contemporània, guerres mundials, geografia i món actual.",
             topics = listOf(
-                TopicInfo("soc_t1", "Revolució Industrial", "Canvis econòmics, socials i tecnològics del segle XIX.", 85),
-                TopicInfo("soc_t2", "Primera Guerra Mundial", "Causes, aliances i Tractat de Versalles.", 60),
-                TopicInfo("soc_t3", "Segona República i Guerra Civil", "Context històric de Catalunya i Espanya.", 40)
+                TopicInfo("soc_t1", "Revolució Industrial", "Canvis econòmics i socials del segle XIX.", 0),
+                TopicInfo("soc_t2", "Primera Guerra Mundial", "Causes, aliances i Tractat de Versalles.", 0),
+                TopicInfo("soc_t3", "Segona República i Guerra Civil", "Context històric d'Espanya i Catalunya.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: La Primera Guerra Mundial (1914–1918)",
-                introduction = "Un conflicte global que va transformar Europa políticament, econòmicament i socialment a principis del segle XX.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Causes profundes i detonant",
-                        body = "Rivalitats colonials, nacionalismes, carrera d'armaments i sistema d'aliances (Triple Entesa vs Triple Aliança). El detonant va ser l'atemptat de Sarajevo el juny de 1914."
-                    ),
-                    SummarySection(
-                        heading = "2. Fases del conflicte",
-                        body = "• Guerra de moviments (1914).\n• Guerra de trinxeres o posicions (1915–1917).\n• Entrada dels EUA i sortida de Rússia (1917) fins a l'armistici de 1918."
-                    ),
-                    SummarySection(
-                        heading = "3. Conseqüències i Tractat de Versalles",
-                        body = "Desaparició d'imperis (Austrohongarès, Otomà, Alemany), creació de la Societat de Nacions i dures reparacions imposades a Alemanya.",
-                        highlight = "Clau d'examen: relaciona l'esclat de 1914 amb la «pau armada»."
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "Distingeix sempre entre causes profundes i detonant immediat.",
-                    "Recorda els dos bàndols principals i el gir de 1917.",
-                    "Connecta el Tractat de Versalles amb les tensions dels anys trenta."
-                )
-            ),
+            summary = simpleSummary("Primera Guerra Mundial", "1914–1918: aliances i trinxeres.", "Detonant: Sarajevo (1914). Final: Versalles (1919)."),
             quizQuestions = listOf(
-                QuizQuestion("so1", "Detonant 1914", "Quin fet va desencadenar directament l'inici de la Primera Guerra Mundial?", listOf("El crac del 29", "L'atemptat de Sarajevo", "La caiguda del mur de Berlín", "La Revolució Francesa"), 1, "L'assassinat de l'arxiduc Francesc Ferran a Sarajevo el 1914."),
-                QuizQuestion("so2", "Aliances", "Quins països formaven la Triple Entesa?", listOf("Alemanya, Itàlia i Àustria", "Regne Unit, França i Rússia", "Espanya, França i Portugal", "EUA, Japó i Alemanya"), 1, "La Triple Entesa agrupava França, el Regne Unit i Rússia."),
-                QuizQuestion("so3", "Any clau", "Quin esdeveniment va passar el 1917?", listOf("Tractat de Versalles", "Entrada dels Estats Units", "Invasió de Polònia", "Inici de la Revolució Industrial"), 1, "El 1917 entren els EUA i Rússia es retira per la revolució."),
-                QuizQuestion("so4", "Conseqüències", "Quin tractat va imposar fortes condicions a Alemanya el 1919?", listOf("Tractat de Tordesillas", "Tractat de Versalles", "Tractat de Roma", "Tractat de Maastricht"), 1, "El Tractat de Versalles va redefinir fronteres i reparacions."),
-                QuizQuestion("so5", "Característiques", "Com s'anomena la fase de lluita estàtica en excavacions defensives?", listOf("Guerra llampec", "Guerra de trinxeres", "Guerra freda", "Guerra comercial"), 1, "Entre 1915 i 1917 predominà la guerra de posicions o trinxeres.")
+                QuizQuestion("so1", "1914", "Detonant de la IGM:", listOf("Crac del 29", "Atemptat de Sarajevo", "Mur de Berlín", "Revolució Francesa"), 1, "Sarajevo, juny 1914."),
+                QuizQuestion("so2", "Aliances", "Triple Entesa:", listOf("Alemanya i Àustria", "Regne Unit, França i Rússia", "Espanya i Portugal", "EUA i Japó"), 1, "França, Regne Unit i Rússia."),
+                QuizQuestion("so3", "1917", "Què passa el 1917?", listOf("Versalles", "Entren els EUA", "Polònia", "Vapor"), 1, "EUA entra al conflicte."),
+                QuizQuestion("so4", "Versalles", "Tractat de 1919:", listOf("Tordesillas", "Versalles", "Roma", "Maastricht"), 1, "Tractat de Versalles."),
+                QuizQuestion("so5", "Trinxeres", "Fase estàtica 1915–1917:", listOf("Llampec", "Trinxeres", "Freda", "Comercial"), 1, "Guerra de trinxeres.")
             )
         ),
         SubjectCatalogItem(
             id = "bio",
             name = "Biologia i geologia",
             shortName = "Biologia",
-            teacherRole = "Professor/a de Biologia i geologia",
+            teacherRole = "Prof. de Biologia i geologia",
+            teacherName = "Prof. Marta Solé",
+            officeHourStart = 17,
+            officeHourEnd = 18,
             color = SubjectBiology,
             description = "La cèl·lula, genètica mendeliana, ADN i tectònica de plaques.",
             topics = listOf(
-                TopicInfo("bio_t1", "Genètica i ADN", "Estructura de la doble hèlix, gens i mutacions.", 74),
-                TopicInfo("bio_t2", "Mitosi i meiosi", "Divisió cel·lular i reproducció.", 66),
-                TopicInfo("bio_t3", "Tectònica de plaques", "Límits divergents, convergents i falles.", 48)
+                TopicInfo("bio_t1", "Genètica i ADN", "Doble hèlix, gens i mutacions.", 0),
+                TopicInfo("bio_t2", "Mitosi i meiosi", "Divisió cel·lular.", 0),
+                TopicInfo("bio_t3", "Tectònica de plaques", "Límits divergents i convergents.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: L'ADN i la divisió cel·lular",
-                introduction = "L'ADN conté la informació genètica que dirigeix el funcionament i el desenvolupament de tots els éssers vius.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Estructura de l'ADN",
-                        body = "Doble hèlix formada per nucleòtids (sucre desoxiribosa, grup fosfat i base nitrogenada: A, T, C, G). Les bases s'aparellen: A–T i C–G.",
-                        highlight = "Regla clau: Adenina amb Timina; Citosina amb Guanina."
-                    ),
-                    SummarySection(
-                        heading = "2. Mitosi vs Meiosi",
-                        body = "• Mitosi: produeix 2 cèl·lules idèntiques (creixement i reparació).\n• Meiosi: produeix 4 gàmetes diferents amb la meitat de cromosomes."
-                    ),
-                    SummarySection(
-                        heading = "3. Herència mendeliana",
-                        body = "El genotip és la combinació d'al·lels; el fenotip és la característica observable. Un al·lel dominant s'expressa en homozigosi i heterozigosi."
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "Recorda sempre la complementarietat A–T i C–G.",
-                    "Mitosi = 2 cèl·lules idèntiques; Meiosi = 4 cèl·lules haploides.",
-                    "Distingeix entre genotip (gens) i fenotip (trets observables)."
-                )
-            ),
+            summary = simpleSummary("ADN i mitosi", "A-T i C-G a la doble hèlix.", "Mitosi dona 2 cèl·lules; meiosi dona 4 gàmetes."),
             quizQuestions = listOf(
-                QuizQuestion("b1", "Bases nitrogenades", "Amb quina base s'aparella l'Adenina (A) a l'ADN?", listOf("Citosina (C)", "Guanina (G)", "Timina (T)", "Uracil (U)"), 2, "A l'ADN, A s'aparella amb T i C amb G."),
-                QuizQuestion("b2", "Mitosi", "Quantes cèl·lules filles s'obtenen al final d'una mitosi?", listOf("1", "2 idèntiques", "4 diferents", "8"), 1, "La mitosi genera 2 cèl·lules genèticament idèntiques."),
-                QuizQuestion("b3", "Genètica", "Com s'anomena la manifestació observable d'un caràcter?", listOf("Al·lel", "Fenotip", "Genotip", "Nucleòtid"), 1, "El fenotip és el tret observable (per exemple, color d'ulls)."),
-                QuizQuestion("b4", "Meiosi", "Quina funció té la meiosi?", listOf("Reparar ferides", "Formar gàmetes", "Fer la fotosíntesi", "Crear proteïnes"), 1, "La meiosi redueix la càrrega cromosòmica a la meitat per formar gàmetes."),
-                QuizQuestion("b5", "Tectònica", "Quin límit forma dorsals oceàniques?", listOf("Divergent", "Convergent", "Transformant", "Subducció"), 0, "En els límits divergents les plaques se separen i aflora magma.")
+                QuizQuestion("b1", "ADN", "Amb quina s'aparella A?", listOf("C", "G", "T", "U"), 2, "Adenina amb Timina."),
+                QuizQuestion("b2", "Mitosi", "Cèl·lules filles:", listOf("1", "2 idèntiques", "4 diferents", "8"), 1, "Dues idèntiques."),
+                QuizQuestion("b3", "Genètica", "Tret observable:", listOf("Al·lel", "Fenotip", "Genotip", "Base"), 1, "Fenotip."),
+                QuizQuestion("b4", "Meiosi", "Funció:", listOf("Ferides", "Gàmetes", "Fotosíntesi", "ATP"), 1, "Forma gàmetes."),
+                QuizQuestion("b5", "Tectònica", "Límit de dorsals:", listOf("Divergent", "Convergent", "Transformant", "Subducció"), 0, "Separació de plaques.")
             )
         ),
         SubjectCatalogItem(
             id = "tec",
-            name = "Tecnologia",
+            name = "Tecnologia i Digitalització",
             shortName = "Tecno",
-            teacherRole = "Professor/a de Tecnologia",
+            teacherRole = "Prof. de Tecnologia",
+            teacherName = "Prof. Pau Rius",
+            officeHourStart = 16,
+            officeHourEnd = 17,
             color = SubjectTech,
-            description = "Electrònica digital, programació, pneumàtica i disseny.",
+            description = "Electrònica, llei d'Ohm, programació i disseny sostenible.",
             topics = listOf(
-                TopicInfo("tec_t1", "Electrònica bàsica", "Resistències, díodes, condensadors i llei d'Ohm.", 78),
-                TopicInfo("tec_t2", "Programació i control", "Sensors, actuadors i lògica condicional.", 60),
-                TopicInfo("tec_t3", "Disseny sostenible", "Cicle de vida dels productes i eficiència.", 72)
+                TopicInfo("tec_t1", "Electrònica bàsica", "Resistències, díodes i llei d'Ohm.", 0),
+                TopicInfo("tec_t2", "Programació i control", "Sensors i actuadors.", 0),
+                TopicInfo("tec_t3", "Disseny sostenible", "Cicle de vida i eficiència.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: Electrònica i Llei d'Ohm",
-                introduction = "L'electrònica permet controlar el corrent elèctric per crear circuits útils, sensors i sistemes automatitzats.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Llei d'Ohm",
-                        body = "Relaciona voltatge (V), intensitat (I) i resistència (R): V = I · R.",
-                        highlight = "Recorda les unitats: volts (V), amperes (A) i ohms (Ω)."
-                    ),
-                    SummarySection(
-                        heading = "2. Components essencials",
-                        body = "• Resistència: limita el pas del corrent.\n• Díode / LED: deixa passar el corrent en un sol sentit.\n• Condensador: emmagatzema càrrega temporalment."
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "Converteix mA a A abans d'aplicar la llei d'Ohm.",
-                    "Un LED sempre necessita una resistència de protecció en sèrie."
-                )
-            ),
+            summary = simpleSummary("Llei d'Ohm i components", "V = I · R.", "Els díodes deixen passar el corrent en un sol sentit."),
             quizQuestions = listOf(
-                QuizQuestion("t1", "Llei d'Ohm", "Si R = 10 Ω i I = 2 A, quin és el voltatge V?", listOf("5 V", "12 V", "20 V", "0,2 V"), 2, "V = I · R = 2 · 10 = 20 V."),
-                QuizQuestion("t2", "Components", "Quin component només deixa passar el corrent en un sentit?", listOf("Resistència", "Díode", "Interruptor", "Pila"), 1, "El díode actua com una vàlvula unidireccional."),
-                QuizQuestion("t3", "Unitats", "En quina unitat es mesura la resistència elèctrica?", listOf("Watts", "Volts", "Ohms (Ω)", "Amperes"), 2, "La resistència es mesura en ohms (Ω)."),
-                QuizQuestion("t4", "Sensors", "Quin dispositiu detecta canvis de llum?", listOf("LDR", "Motor", "Brunzidor", "Relé"), 0, "Una LDR varia la seva resistència segons la llum incident."),
-                QuizQuestion("t5", "Automatització", "Com s'anomena l'element que executa una acció física (p. ex. un motor)?", listOf("Actuador", "Sensor", "Variable", "Compilador"), 0, "Els actuadors transformen senyals elèctrics en accions físiques.")
+                QuizQuestion("t1", "Ohm", "Si R=10 Ω i I=2 A, quant val V?", listOf("5 V", "12 V", "20 V", "0,2 V"), 2, "V = I·R = 20 V."),
+                QuizQuestion("t2", "Díode", "Component unidireccional:", listOf("Resistència", "Díode", "Interruptor", "Pila"), 1, "El díode."),
+                QuizQuestion("t3", "Unitats", "Unitat de resistència:", listOf("Watts", "Volts", "Ohms", "Amperes"), 2, "Ohms (Ω)."),
+                QuizQuestion("t4", "Sensors", "Detecta llum:", listOf("LDR", "Motor", "Brunzidor", "Relé"), 0, "LDR."),
+                QuizQuestion("t5", "Actuadors", "Executa acció física:", listOf("Actuador", "Sensor", "Variable", "Bit"), 0, "Actuador.")
             )
         ),
         SubjectCatalogItem(
             id = "fyq",
             name = "Física i química",
             shortName = "FiQ",
-            teacherRole = "Professor/a de Física i química",
+            teacherRole = "Prof. de Física i química",
+            teacherName = "Prof. Oriol Roca",
+            officeHourStart = 18,
+            officeHourEnd = 19,
             color = SubjectPhysics,
-            description = "Cinemàtica, forces, energia, enllaços químics i reaccions.",
+            description = "Cinemàtica, forces, lleis de Newton i reaccions químiques.",
             topics = listOf(
-                TopicInfo("fyq_t1", "Moviment MRU i MRUA", "Velocitat, acceleració i gràfiques posició-temps.", 64),
-                TopicInfo("fyq_t2", "Lleis de Newton", "Inèrcia, força resultant i acció-reacció.", 52),
-                TopicInfo("fyq_t3", "Reaccions químiques", "Ajust estequiomètric i conservació de la massa.", 45)
+                TopicInfo("fyq_t1", "Moviment MRU i MRUA", "Velocitat i acceleració.", 0),
+                TopicInfo("fyq_t2", "Lleis de Newton", "F = m · a i acció-reacció.", 0),
+                TopicInfo("fyq_t3", "Reaccions químiques", "Estequiometria i massa.", 0)
             ),
-            summary = StudySummary(
-                title = "Resum: Forces i Lleis de Newton",
-                introduction = "Les tres lleis de Newton expliquen com les forces modifiquen el moviment dels cossos.",
-                sections = listOf(
-                    SummarySection(
-                        heading = "1. Primera llei (Inèrcia)",
-                        body = "Un cos manté el seu estat de repòs o MRU si la força resultant sobre ell és zero."
-                    ),
-                    SummarySection(
-                        heading = "2. Segona llei (Fonamental)",
-                        body = "La força neta és igual a la massa multiplicada per l'acceleració: F = m · a.",
-                        highlight = "1 N = 1 kg · m/s²"
-                    ),
-                    SummarySection(
-                        heading = "3. Tercera llei (Acció-Reacció)",
-                        body = "Si un cos A fa una força sobre B, B fa una força igual i de sentit contrari sobre A."
-                    )
-                ),
-                keyTakeaways = listOf(
-                    "Treballa sempre en unitats del Sistema Internacional (m, s, kg, N).",
-                    "Dibuixa un diagrama de forces abans de calcular."
-                )
-            ),
+            summary = simpleSummary("Forces i Lleis de Newton", "1a Inèrcia, 2a F=m·a, 3a Acció-reacció.", "Treballa sempre en unitats SI."),
             quizQuestions = listOf(
-                QuizQuestion("f1", "Segona llei", "Quina força cal per accelerar 4 kg a 3 m/s²?", listOf("1,3 N", "7 N", "12 N", "0,75 N"), 2, "F = m · a = 4 · 3 = 12 N."),
-                QuizQuestion("f2", "MRU", "En un MRU, com és l'acceleració?", listOf("Constant positiva", "Zero", "Creixent", "Negativa"), 1, "La velocitat és constant, per tant a = 0."),
-                QuizQuestion("f3", "Unitats SI", "Quina és la unitat d'energia al Sistema Internacional?", listOf("Newton", "Joule (J)", "Pascal", "Watt"), 1, "L'energia es mesura en joules (J)."),
-                QuizQuestion("f4", "Conservació", "Què afirma la llei de Lavoisier?", listOf("La velocitat es conserva", "La massa total es conserva en una reacció", "L'energia desapareix", "La pressió és constant"), 1, "En una reacció química, la massa dels reactius iguala la dels productes."),
-                QuizQuestion("f5", "Enllaços", "Entre àtoms metàl·lics i no metàl·lics sol formar-se un enllaç...", listOf("Iònic", "Metàl·lic", "De pont d'hidrogen", "Covalent apolar"), 0, "Transferència d'electrons entre metall i no metall: enllaç iònic.")
+                QuizQuestion("f1", "Newton", "Força per accelerar 4 kg a 3 m/s²:", listOf("1,3 N", "7 N", "12 N", "0,75 N"), 2, "4 · 3 = 12 N."),
+                QuizQuestion("f2", "MRU", "Acceleració al MRU:", listOf("Positiva", "Zero", "Creixent", "Negativa"), 1, "Velocitat constant → a = 0."),
+                QuizQuestion("f3", "Unitats", "Unitat SI d'energia:", listOf("Newton", "Joule", "Pascal", "Watt"), 1, "Joules (J)."),
+                QuizQuestion("f4", "Lavoisier", "En una reacció química:", listOf("La massa es conserva", "Es perd massa", "Varia a zero", "Cap"), 0, "La massa total es conserva."),
+                QuizQuestion("f5", "Enllaços", "Metall + no metall:", listOf("Iònic", "Metàl·lic", "Pont H", "Apolar"), 0, "Enllaç iònic.")
             )
+        ),
+        SubjectCatalogItem(
+            id = "ef",
+            name = "Educació física",
+            shortName = "Ed. Física",
+            teacherRole = "Prof. d'Educació física",
+            teacherName = "Prof. Aina Grau",
+            officeHourStart = 15,
+            officeHourEnd = 16,
+            color = PiuCoral,
+            description = "Condició física, salut, escalfament i esports d'equip.",
+            topics = listOf(
+                TopicInfo("ef_t1", "Capacitats físiques bàsiques", "Resistència, força, velocitat i flexibilitat.", 0),
+                TopicInfo("ef_t2", "Escalfament i prevenció", "Fases de l'escalfament i primers auxilis.", 0)
+            ),
+            summary = simpleSummary("Condició física i salut", "Les 4 capacitats: força, resistència, velocitat i flexibilitat.", "Escalfar sempre abans de fer exercici intens."),
+            quizQuestions = singleQuiz("ef", "Capacitats", "Quina NO és una capacitat física bàsica?", listOf("Resistència", "Força", "Ortografia", "Flexibilitat"), 2, "Les 4 bàsiques són força, resistència, velocitat i flexibilitat.")
+        ),
+        SubjectCatalogItem(
+            id = "mus",
+            name = "Música",
+            shortName = "Música",
+            teacherRole = "Prof. de Música",
+            teacherName = "Prof. Nil Torrents",
+            officeHourStart = 17,
+            officeHourEnd = 18,
+            color = PiuYellow,
+            description = "Llenguatge musical, història de la música i audició.",
+            topics = listOf(
+                TopicInfo("mus_t1", "Compàs i ritme", "Figures musicals, silencis i compassos.", 0),
+                TopicInfo("mus_t2", "Estils i història", "Barroc, Classicisme, Romanticisme i música actual.", 0)
+            ),
+            summary = simpleSummary("Llenguatge i estils", "Qualitats del so: altura, durada, intensitat i timbre.", "El timbre permet distingir dos instruments fent la mateixa nota."),
+            quizQuestions = singleQuiz("mus", "Qualitats del so", "Quina qualitat diferencia una flauta d'un violí?", listOf("Timbre", "Altura", "Durada", "Intensitat"), 0, "El timbre depèn de l'instrument o veu.")
+        ),
+        SubjectCatalogItem(
+            id = "epv",
+            name = "Educació Plàstica i Visual",
+            shortName = "Plàstica",
+            teacherRole = "Prof. de Plàstica i Visual",
+            teacherName = "Prof. Berta Mas",
+            officeHourStart = 16,
+            officeHourEnd = 17,
+            color = PiuTurquoise,
+            description = "Composició, color, dibuix tècnic i llenguatge audiovisual.",
+            topics = listOf(
+                TopicInfo("epv_t1", "Teoria del color", "Colors primaris, secundaris i complementaris.", 0),
+                TopicInfo("epv_t2", "Geometria i perspectiva", "Traçats bàsics i perspectiva cònica.", 0)
+            ),
+            summary = simpleSummary("Color i dibuix", "Síntesi additiva (RGB) vs subtractiva (CMYK).", "Els complementaris s'oposen al cercle cromàtic."),
+            quizQuestions = singleQuiz("epv", "Color", "Quins són els colors primaris llum (RGB)?", listOf("Vermell, verd i blau", "Groc, verd i negre", "Rosa i blanc", "Cian, magenta i groc"), 0, "Red, Green, Blue (RGB).")
+        ),
+        SubjectCatalogItem(
+            id = "val",
+            name = "Valors Cívics i Ètics",
+            shortName = "Valors",
+            teacherRole = "Prof. de Valors Cívics i Ètics",
+            teacherName = "Prof. Elena Bosch",
+            officeHourStart = 16,
+            officeHourEnd = 17,
+            color = PiuInfo,
+            description = "Ciutadania, drets humans, pensament crític i sostenibilitat.",
+            topics = listOf(
+                TopicInfo("val_t1", "Drets humans i democràcia", "Convivència, empatia i justícia social.", 0),
+                TopicInfo("val_t2", "Ètica digital i entorn", "Privacitat, desinformació i sostenibilitat.", 0)
+            ),
+            summary = simpleSummary("Ètica i ciutadania", "Els drets humans són universals i inalienables.", "Contrastar fonts evita caure en desinformació."),
+            quizQuestions = singleQuiz("val", "Drets Humans", "En quin any es va aprovar la Declaració Universal dels Drets Humans?", listOf("1948", "1914", "1992", "2001"), 0, "El 10 de desembre de 1948."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "fra",
+            name = "Francès (2a Llengua)",
+            shortName = "Francès",
+            teacherRole = "Prof. de Francès",
+            teacherName = "Prof. Camille Laurent",
+            officeHourStart = 18,
+            officeHourEnd = 19,
+            color = Color(0xFF5D6EC7),
+            description = "Optativa de francès: gramàtica base, vocabulari i conversa.",
+            topics = listOf(
+                TopicInfo("fra_t1", "Présent et Passé Composé", "Verbs être, avoir i auxiliars.", 0),
+                TopicInfo("fra_t2", "Vie quotidienne", "Presentacions, institut i temps lliure.", 0)
+            ),
+            summary = simpleSummary("Francès bàsic", "Passé composé = avoir/être + participe passé.", "Je suis, tu es, il est..."),
+            quizQuestions = singleQuiz("fra", "Verbe être", "Completa: «Nous ___ au lycée».", listOf("sommes", "avons", "sont", "êtes"), 0, "Nous sommes."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "ale",
+            name = "Alemany (2a Llengua)",
+            shortName = "Alemany",
+            teacherRole = "Prof. d'Alemany",
+            teacherName = "Prof. Lukas Weber",
+            officeHourStart = 17,
+            officeHourEnd = 18,
+            color = Color(0xFF7560A8),
+            description = "Optativa d'alemany: estructura V2, gèneres der/die/das i diàlegs.",
+            topics = listOf(
+                TopicInfo("ale_t1", "Artikel & Verben", "Nominatiu i acusatiu bàsics.", 0),
+                TopicInfo("ale_t2", "Schule und Freizeit", "Vocabulari escolar i aficions.", 0)
+            ),
+            summary = simpleSummary("Alemany A1-A2", "A l'oració enunciativa el verb conjugat sempre va en 2a posició (V2).", "Substantius sempre en majúscula."),
+            quizQuestions = singleQuiz("ale", "Ortografia", "Com s'escriuen tots els substantius en alemany?", listOf("Amb inicial majúscula", "Sempre en cursiva", "Sense articles", "Sense vocals"), 0, "Tots els substantius porten majúscula inicial."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "ita",
+            name = "Italià (2a Llengua)",
+            shortName = "Italià",
+            teacherRole = "Prof. d'Italià",
+            teacherName = "Prof. Sofia Conti",
+            officeHourStart = 19,
+            officeHourEnd = 20,
+            color = Color(0xFF3E9176),
+            description = "Optativa d'italià: present d'indicatiu, articles i cultura.",
+            topics = listOf(
+                TopicInfo("ita_t1", "Presente indicativo", "Verbs esseri, avere i conjugacions -are/-ere/-ire.", 0),
+                TopicInfo("ita_t2", "Conversazione", "Salutacions, escola i viatges.", 0)
+            ),
+            summary = simpleSummary("Italià A1-A2", "Plural regular: masculí -i, femení -e.", "Essere: io sono, tu sei, lui/lei è."),
+            quizQuestions = singleQuiz("ita", "Presente", "«Io ___ uno studente»:", listOf("sono", "sei", "siamo", "è"), 0, "Io sono."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "cult",
+            name = "Cultura Clàssica",
+            shortName = "Clàssica",
+            teacherRole = "Prof. de Cultura Clàssica",
+            teacherName = "Prof. Helena Prat",
+            officeHourStart = 15,
+            officeHourEnd = 16,
+            color = Color(0xFFA66A43),
+            description = "Optativa d'ESO: Grècia i Roma, mitologia i arrels lèxiques.",
+            topics = listOf(
+                TopicInfo("cult_t1", "Mitologia grecoromana", "Déus olímpics i mites fonamentals.", 0),
+                TopicInfo("cult_t2", "Llatí i arrels del lèxic", "Etimologia i herència cultural.", 0)
+            ),
+            summary = simpleSummary("Món clàssic", "De Grècia heretem la democràcia i el teatre; de Roma, el dret i el llatí.", "Equivalències: Zeus-Júpiter, Atena-Minerva."),
+            quizQuestions = singleQuiz("cult", "Mitologia", "Quin és l'equivalent romà de Zeus?", listOf("Júpiter", "Mart", "Neptú", "Apol·lo"), 0, "Zeus correspon a Júpiter."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "eco",
+            name = "Economia i Emprenedoria",
+            shortName = "Economia",
+            teacherRole = "Prof. d'Economia",
+            teacherName = "Prof. Arnau Serra",
+            officeHourStart = 18,
+            officeHourEnd = 19,
+            color = Color(0xFF2D857B),
+            description = "Optativa d'ESO: pressupost personal, estalvi i projecte emprenedor.",
+            topics = listOf(
+                TopicInfo("eco_t1", "Finances personals", "Ingressos, despeses, estalvi i inflació.", 0),
+                TopicInfo("eco_t2", "Empresa i model Canvas", "Proposta de valor i pla econòmic.", 0)
+            ),
+            summary = simpleSummary("Economia pràctica", "Diferencia despeses fixes (lloguer) de variables (oci).", "El punt mort iguala ingressos totals i costos totals."),
+            quizQuestions = singleQuiz("eco", "Finances", "Què passa quan puja el nivell general de preus?", listOf("Inflació", "Superàvit", "Amortització", "Aranzel"), 0, "Pujada generalitzada de preus = inflació."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "dig",
+            name = "Digitalització i Programació",
+            shortName = "Digitalització",
+            teacherRole = "Prof. de Digitalització",
+            teacherName = "Prof. Pol Vergés",
+            officeHourStart = 19,
+            officeHourEnd = 20,
+            color = Color(0xFF3E6C9C),
+            description = "Optativa d'ESO: ciberseguretat, xarxes, dades i programació.",
+            topics = listOf(
+                TopicInfo("dig_t1", "Ciberseguretat i privacitat", "Contrasenyes, 2FA i phishing.", 0),
+                TopicInfo("dig_t2", "Pensament computacional", "Variables, bucles i condicionals.", 0)
+            ),
+            summary = simpleSummary("Digitalització segura", "Fes servir contrasenyes úniques i autenticació en dos passos (2FA).", "El phishing intenta suplantar identitats per obtenir dades."),
+            quizQuestions = singleQuiz("dig", "Seguretat", "Què protegeix millor un compte si filtren la contrasenya?", listOf("Autenticació en dos passos (2FA)", "Posar 123456", "Compartir-la", "Desactivar TLS"), 0, "La 2FA afegeix un segon factor de verificació."),
+            isOptative = true
+        ),
+        SubjectCatalogItem(
+            id = "proy",
+            name = "Projecte d'Investigació / Botànica",
+            shortName = "Projectes",
+            teacherRole = "Prof. de Projecte d'Investigació",
+            teacherName = "Prof. Núria Pujol",
+            officeHourStart = 15,
+            officeHourEnd = 16,
+            color = Color(0xFF478F59),
+            description = "Optativa d'ESO: mètode científic, recerca documental i exposició.",
+            topics = listOf(
+                TopicInfo("proy_t1", "Mètode científic", "Hipòtesi, variables i recollida de dades.", 0),
+                TopicInfo("proy_t2", "Fonts i presentació", "Citació bibliogràfica i conclusions.", 0)
+            ),
+            summary = simpleSummary("Com investigar", "Formula una pregunta clara, dissenya proves i contrasta amb dades reals.", "Cita sempre l'autor i la font."),
+            quizQuestions = singleQuiz("proy", "Mètode científic", "Quin és el pas posterior a observar un fenomen i fer-se una pregunta?", listOf("Formular una hipòtesi", "Publicar sense proves", "Esborrar dades", "Improvisar"), 0, "Cal plantejar una hipòtesi comprovable."),
+            isOptative = true
         )
     )
 

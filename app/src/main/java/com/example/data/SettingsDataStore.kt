@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.MascotCatalog
 import com.example.ui.theme.AccentOption
 import com.example.ui.theme.MascotFrameOption
 import com.example.ui.theme.ThemeMode
@@ -40,9 +41,10 @@ data class AppSettings(
     val aiUsageDateKey: String = "",
     val showSponsorBanner: Boolean = true,
     val languageCode: String = "ca",
-    val selectedMascotId: String = "pollibro",
-    val unlockedMascotIdsCsv: String = "pollibro",
+    val selectedMascotId: String = MascotCatalog.DEFAULT_MASCOT_ID,
+    val unlockedMascotIdsCsv: String = "",
     val mascotBlendColorArgb: Long = 0xFFFFFFFFL,
+    val purchasedColorHexesCsv: String = "#FFFFFF",
     val streakShields: Int = 0
 )
 
@@ -69,6 +71,7 @@ class SettingsDataStore(private val context: Context) {
         val SELECTED_MASCOT_ID = stringPreferencesKey("selected_mascot_id")
         val UNLOCKED_MASCOT_IDS = stringPreferencesKey("unlocked_mascot_ids_csv")
         val MASCOT_BLEND_COLOR = longPreferencesKey("mascot_blend_color_argb")
+        val PURCHASED_COLOR_HEXES = stringPreferencesKey("purchased_color_hexes_csv")
         val STREAK_SHIELDS = intPreferencesKey("streak_shields")
     }
 
@@ -96,9 +99,10 @@ class SettingsDataStore(private val context: Context) {
             aiUsageDateKey = today,
             showSponsorBanner = prefs[Keys.SHOW_SPONSOR_BANNER] ?: true,
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: "ca",
-            selectedMascotId = prefs[Keys.SELECTED_MASCOT_ID] ?: "pollibro",
-            unlockedMascotIdsCsv = prefs[Keys.UNLOCKED_MASCOT_IDS] ?: "pollibro",
+            selectedMascotId = MascotCatalog.normalizeId(prefs[Keys.SELECTED_MASCOT_ID]),
+            unlockedMascotIdsCsv = prefs[Keys.UNLOCKED_MASCOT_IDS].orEmpty(),
             mascotBlendColorArgb = prefs[Keys.MASCOT_BLEND_COLOR] ?: 0xFFFFFFFFL,
+            purchasedColorHexesCsv = prefs[Keys.PURCHASED_COLOR_HEXES] ?: "#FFFFFF",
             streakShields = prefs[Keys.STREAK_SHIELDS] ?: 0
         )
     }
@@ -161,19 +165,25 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun updateSelectedMascot(mascotId: String) {
-        context.piuDataStore.edit { it[Keys.SELECTED_MASCOT_ID] = mascotId.trim().lowercase() }
+        context.piuDataStore.edit { it[Keys.SELECTED_MASCOT_ID] = MascotCatalog.normalizeId(mascotId) }
     }
 
     suspend fun addUnlockedMascot(mascotId: String) {
+        val norm = MascotCatalog.normalizeId(mascotId)
+        if (norm.isBlank()) return
         context.piuDataStore.edit { prefs ->
-            val existing = (prefs[Keys.UNLOCKED_MASCOT_IDS] ?: "pollibro")
-                .split(",")
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() }
-                .toMutableSet()
-            existing.add("pollibro")
-            existing.add(mascotId.trim().lowercase())
+            val existing = MascotCatalog.parseUnlockedIds(prefs[Keys.UNLOCKED_MASCOT_IDS].orEmpty()).toMutableSet()
+            existing.add(norm)
             prefs[Keys.UNLOCKED_MASCOT_IDS] = existing.joinToString(",")
+        }
+    }
+
+    suspend fun addPurchasedColorHex(hex: String) {
+        val normHex = MascotCatalog.normalizeHex(hex)
+        context.piuDataStore.edit { prefs ->
+            val list = MascotCatalog.parsePurchasedColors(prefs[Keys.PURCHASED_COLOR_HEXES] ?: "#FFFFFF").toMutableList()
+            if (normHex !in list) list.add(normHex)
+            prefs[Keys.PURCHASED_COLOR_HEXES] = list.joinToString(",")
         }
     }
 
@@ -182,7 +192,33 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun updateStreakShields(count: Int) {
-        context.piuDataStore.edit { it[Keys.STREAK_SHIELDS] = count.coerceIn(0, 10) }
+        context.piuDataStore.edit { it[Keys.STREAK_SHIELDS] = count.coerceIn(0, 99) }
+    }
+
+    suspend fun restoreFromCloudLook(
+        equippedMascotId: String,
+        unlockedMascotIdsCsv: String,
+        mascotBlendHex: String,
+        purchasedColorHexesCsv: String,
+        streakFreezers: Int
+    ) {
+        context.piuDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_MASCOT_ID] = MascotCatalog.normalizeId(equippedMascotId)
+            prefs[Keys.UNLOCKED_MASCOT_IDS] = unlockedMascotIdsCsv
+            prefs[Keys.MASCOT_BLEND_COLOR] = MascotCatalog.hexToArgb(mascotBlendHex)
+            prefs[Keys.PURCHASED_COLOR_HEXES] = if (purchasedColorHexesCsv.isBlank()) "#FFFFFF" else purchasedColorHexesCsv
+            prefs[Keys.STREAK_SHIELDS] = streakFreezers.coerceIn(0, 99)
+        }
+    }
+
+    suspend fun resetAccountCosmetics() {
+        context.piuDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_MASCOT_ID] = MascotCatalog.DEFAULT_MASCOT_ID
+            prefs[Keys.UNLOCKED_MASCOT_IDS] = ""
+            prefs[Keys.MASCOT_BLEND_COLOR] = MascotCatalog.DEFAULT_BLEND_ARGB
+            prefs[Keys.PURCHASED_COLOR_HEXES] = "#FFFFFF"
+            prefs[Keys.STREAK_SHIELDS] = 0
+        }
     }
 
     suspend fun setActiveSession(email: String?, remember: Boolean) {

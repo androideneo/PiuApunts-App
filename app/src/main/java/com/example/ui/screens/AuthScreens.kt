@@ -292,7 +292,7 @@ private fun LoginBrandHeader(centered: Boolean) {
             )
         }
         Spacer(Modifier.height(18.dp))
-        PiuMascot(mood = MascotMood.HAPPY, size = 112.dp)
+        PiuMascot(mood = MascotMood.HAPPY, size = 112.dp, overrideMascotId = "piusavi")
         Spacer(Modifier.height(18.dp))
         val strings = LocalAppStrings.current
         Text(
@@ -616,16 +616,18 @@ fun RegisterScreen(
     isLoading: Boolean = false,
     onUpdateDraft: ((RegistrationDraft) -> RegistrationDraft) -> Unit,
     onValidateStep: (Int) -> Boolean,
+    onSendVerificationCode: () -> Unit = {},
     onCompleteRegistration: () -> Unit,
     onBackToLogin: () -> Unit
 ) {
-    val totalSteps = 5
+    val totalSteps = 6
     val stepTitles = listOf(
         "Dades personals",
         "Informació educativa",
         "Ubicació",
         "Assignatures",
-        "Confirmació"
+        "Temps d'estudi i ratxa",
+        "Confirmació de correu"
     )
 
     BackHandler {
@@ -660,7 +662,7 @@ fun RegisterScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                PiuMascot(mood = MascotMood.NEUTRAL, size = 48.dp)
+                PiuMascot(mood = MascotMood.NEUTRAL, size = 48.dp, overrideMascotId = "piusavi")
             }
             Spacer(Modifier.height(10.dp))
             PiuProgressBar(progress = (draft.step + 1).toFloat() / totalSteps.toFloat(), color = PiuTurquoise)
@@ -834,7 +836,43 @@ fun RegisterScreen(
                                 }
                             }
                             4 -> {
-                                Text("Revisa les teves dades abans de crear el compte:", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Quants minuts al dia vols estudiar per mantenir la teva ratxa?",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    "Començaràs amb 0 punts i 0 dies de ratxa. Cada dia que completis una sessió d'estudi sumaràs ratxa i encendràs el foc al calendari.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    listOf(10, 15, 20, 30, 45, 60).forEach { mins ->
+                                        FilterChip(
+                                            selected = draft.dailyStudyMinutes == mins,
+                                            onClick = { onUpdateDraft { it.copy(dailyStudyMinutes = mins) } },
+                                            label = { Text("$mins min") }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = draft.dailyStudyMinutes.toString(),
+                                    onValueChange = { txt ->
+                                        val parsed = txt.filter { it.isDigit() }.toIntOrNull()
+                                        if (parsed != null) {
+                                            onUpdateDraft { it.copy(dailyStudyMinutes = parsed.coerceIn(5, 240)) }
+                                        }
+                                    },
+                                    label = { Text("Minuts diaris personalitzats (mínim 5)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("reg_daily_minutes_input")
+                                )
+                            }
+                            5 -> {
+                                Text("Revisa les teves dades i confirma el correu:", style = MaterialTheme.typography.titleSmall)
                                 SummaryLine("Nom complet", "${draft.firstName} ${draft.lastName}")
                                 SummaryLine("Correu", draft.email)
                                 SummaryLine("Estudis", "${draft.level} (${draft.stage})")
@@ -842,8 +880,56 @@ fun RegisterScreen(
                                 if (draft.schoolLocation.isNotBlank()) {
                                     SummaryLine(LocalAppStrings.current.schoolLocationLabel, draft.schoolLocation)
                                 }
-                                SummaryLine("Ubicació", "${draft.municipality}, ${draft.comarca} (${draft.province})")
                                 SummaryLine("Assignatures", "${draft.selectedSubjects.size} seleccionades")
+                                SummaryLine("Objectiu diari", "${draft.dailyStudyMinutes} min/dia")
+
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = LocalPiuExtras.current.skySoft.copy(alpha = 0.7f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            "Verificació de correu PiuApunts",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = LocalPiuExtras.current.onSkySoft
+                                        )
+                                        OutlinedButton(
+                                            onClick = onSendVerificationCode,
+                                            enabled = !isLoading,
+                                            modifier = Modifier.fillMaxWidth().testTag("reg_send_code_button")
+                                        ) {
+                                            Text(
+                                                if (draft.verificationCodeSent) "Reenviar confirmació a ${draft.email}"
+                                                else "Enviar correu de confirmació"
+                                            )
+                                        }
+                                        if (draft.verificationCodeSent) {
+                                            Text(
+                                                draft.verificationInfoMessage,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = LocalPiuExtras.current.onSkySoft
+                                            )
+                                            if (!draft.usingFirebaseLinkVerification) {
+                                                OutlinedTextField(
+                                                    value = draft.enteredVerificationCode,
+                                                    onValueChange = { c ->
+                                                        onUpdateDraft { it.copy(enteredVerificationCode = c.filter { ch -> ch.isDigit() }.take(6)) }
+                                                    },
+                                                    label = { Text("Codi de 6 dígits") },
+                                                    placeholder = { Text("123456") },
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    singleLine = true,
+                                                    modifier = Modifier.fillMaxWidth().testTag("reg_verification_code_input")
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -997,7 +1083,8 @@ fun CloudOnboardingDialog(
         schoolLocation: String,
         municipality: String,
         comarca: String,
-        subjects: Set<String>
+        subjects: Set<String>,
+        dailyStudyMinutes: Int
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -1011,8 +1098,9 @@ fun CloudOnboardingDialog(
     var schoolLocation by remember { mutableStateOf("") }
     var comarca by remember { mutableStateOf("Baix Camp") }
     var municipality by remember { mutableStateOf("Reus") }
+    var dailyStudyMinutes by remember { mutableStateOf(15) }
     var selectedSubjects by remember {
-        mutableStateOf(EducationCatalog.subjects.map { it.name }.toSet())
+        mutableStateOf(EducationCatalog.subjects.filter { !it.isOptative }.map { it.name }.toSet())
     }
     var showLangPicker by remember { mutableStateOf(false) }
 
@@ -1026,7 +1114,7 @@ fun CloudOnboardingDialog(
 
     AlertDialog(
         onDismissRequest = {},
-        icon = { PiuMascot(mood = MascotMood.HAPPY, size = 56.dp) },
+        icon = { PiuMascot(mood = MascotMood.HAPPY, size = 56.dp, overrideMascotId = "piusavi") },
         title = { Text(strings.completeProfileTitle) },
         text = {
             Column(
@@ -1082,6 +1170,16 @@ fun CloudOnboardingDialog(
                     }
                 )
                 PiuDropdown(strings.municipalityLabel, municipality, EducationCatalog.municipalitiesFor(comarca), { municipality = it })
+                Text("Objectiu diari d'estudi (minuts)", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(10, 15, 20, 30, 45, 60).forEach { mins ->
+                        FilterChip(
+                            selected = dailyStudyMinutes == mins,
+                            onClick = { dailyStudyMinutes = mins },
+                            label = { Text("$mins min") }
+                        )
+                    }
+                }
                 Text(strings.subjectsLabel, style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     EducationCatalog.allSubjectNames.forEach { subj ->
@@ -1111,7 +1209,8 @@ fun CloudOnboardingDialog(
                         schoolLocation.trim(),
                         municipality,
                         comarca,
-                        selectedSubjects.ifEmpty { EducationCatalog.subjects.map { it.name }.toSet() }
+                        selectedSubjects.ifEmpty { EducationCatalog.subjects.filter { !it.isOptative }.map { it.name }.toSet() },
+                        dailyStudyMinutes
                     )
                 },
                 enabled = !isSaving && firstName.isNotBlank(),

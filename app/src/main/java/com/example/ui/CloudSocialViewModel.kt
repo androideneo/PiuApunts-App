@@ -12,8 +12,14 @@ import com.example.data.cloud.ChatAttachmentHelper
 import com.example.data.cloud.ChatMessageDoc
 import com.example.data.cloud.ChatRoomDoc
 import com.example.data.cloud.CloudAiMessageDoc
+import com.example.data.cloud.CloudCalendarEventDoc
 import com.example.data.cloud.CloudChallengeDoc
+import com.example.data.cloud.CloudCustomSubjectDoc
+import com.example.data.cloud.CloudNoteDoc
 import com.example.data.cloud.CloudSocialRepository
+import com.example.data.cloud.CloudStudyArtifactDoc
+import com.example.data.cloud.CloudTaskDoc
+import com.example.data.cloud.CloudTeacherMessageDoc
 import com.example.data.cloud.CloudUserAccount
 import com.example.data.cloud.DailyChallengeDoc
 import com.example.data.cloud.DailySubmissionDoc
@@ -22,6 +28,7 @@ import com.example.data.cloud.PublicProfile
 import com.example.data.cloud.buildChatId
 import com.example.data.cloud.extractFirestoreError
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
 import com.example.notifications.PiuNotificationHelper
 import com.example.ui.i18n.AppLanguage
 import kotlinx.coroutines.CancellationException
@@ -48,8 +55,17 @@ data class ActiveChatPeer(
     val peerName: String,
     val chatId: String,
     val peerEmailHint: String = "",
-    val peerMascotId: String = "pollibro",
+    val peerMascotId: String = MascotCatalog.DEFAULT_MASCOT_ID,
     val peerBlendHex: String = "#FFFFFF"
+)
+
+data class CloudWorkspaceBundle(
+    val notes: List<CloudNoteDoc> = emptyList(),
+    val studyArtifacts: List<CloudStudyArtifactDoc> = emptyList(),
+    val customSubjects: List<CloudCustomSubjectDoc> = emptyList(),
+    val tasks: List<CloudTaskDoc> = emptyList(),
+    val calendarEvents: List<CloudCalendarEventDoc> = emptyList(),
+    val teacherMessages: List<CloudTeacherMessageDoc> = emptyList()
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -60,6 +76,7 @@ class CloudSocialViewModel(
 ) : ViewModel() {
 
     val todayDateKey: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    private val duelSettlementPrefs = appContext.getSharedPreferences("piu_duels_$uid", Context.MODE_PRIVATE)
 
     private val _myAccount = MutableStateFlow<CloudUserAccount?>(null)
     val myAccount: StateFlow<CloudUserAccount?> = _myAccount.asStateFlow()
@@ -85,13 +102,23 @@ class CloudSocialViewModel(
     private val _isSavingOnboarding = MutableStateFlow(false)
     val isSavingOnboarding: StateFlow<Boolean> = _isSavingOnboarding.asStateFlow()
 
+    private val _cloudWorkspace = MutableStateFlow<CloudWorkspaceBundle?>(null)
+    val cloudWorkspace: StateFlow<CloudWorkspaceBundle?> = _cloudWorkspace.asStateFlow()
+
     @Volatile
     private var notifySocialEnabled: Boolean = true
+
+    @Volatile
+    private var onDuelPointsSettled: ((delta: Int) -> Unit)? = null
 
     private val seenIncomingRequestIds = mutableSetOf<String>()
     private val seenIncomingChallengeIds = mutableSetOf<String>()
     private var requestsSeeded = false
     private var challengesSeeded = false
+
+    fun setDuelSettlementHandler(handler: ((Int) -> Unit)?) {
+        onDuelPointsSettled = handler
+    }
 
     val publicProfiles: StateFlow<List<PublicProfile>> = repo.observePublicProfiles()
         .catch { e ->
@@ -135,6 +162,7 @@ class CloudSocialViewModel(
     val myChallenges: StateFlow<List<CloudChallengeDoc>> = repo.observeMyChallenges()
         .map { list ->
             handleChallengeNotifications(list)
+            checkAndSettleFinishedDuels(list)
             list
         }
         .catch { e ->
@@ -204,6 +232,14 @@ class CloudSocialViewModel(
                     _myAccount.value = account
                     _needsOnboarding.value = account == null
                     _accountLoaded.value = true
+                    if (account != null) {
+                        launch {
+                            repo.ensureDefaultSaviPeersLinked(account.email, account.displayName)
+                        }
+                        launch {
+                            fetchCloudWorkspace()
+                        }
+                    }
                 }
                 .onFailure { err ->
                     Log.w(SOCIAL_VM_TAG, "Failed to load cloud account", err)
@@ -211,6 +247,17 @@ class CloudSocialViewModel(
                     _accountLoaded.value = true
                 }
         }
+    }
+
+    private suspend fun fetchCloudWorkspace() {
+        _cloudWorkspace.value = CloudWorkspaceBundle(
+            notes = repo.getMyCloudNotes(),
+            studyArtifacts = repo.getMyCloudStudyArtifacts(),
+            customSubjects = repo.getMyCloudCustomSubjects(),
+            tasks = repo.getMyCloudTasks(),
+            calendarEvents = repo.getMyCloudCalendarEvents(),
+            teacherMessages = repo.getMyCloudTeacherMessages()
+        )
     }
 
     fun completeOnboarding(
@@ -224,6 +271,7 @@ class CloudSocialViewModel(
         schoolLocation: String,
         languageCode: String,
         selectedSubjects: Set<String>,
+        dailyStudyMinutes: Int = 15,
         onSuccess: (CloudUserAccount) -> Unit
     ) {
         viewModelScope.launch {
@@ -233,6 +281,7 @@ class CloudSocialViewModel(
                 val cleanFirst = firstName.trim().ifBlank { "Estudiant" }
                 val cleanLast = lastName.trim()
                 val csv = selectedSubjects.joinToString("|")
+                val safeMinutes = dailyStudyMinutes.coerceIn(5, 240)
                 val result = repo.upsertUserAccountAndPublicProfile(
                     email = email,
                     firstName = cleanFirst,
@@ -245,11 +294,19 @@ class CloudSocialViewModel(
                     languageCode = languageCode,
                     lastActiveDateKey = todayDateKey,
                     selectedSubjectsCsv = csv,
-                    points = 50,
-                    streakDays = 1,
+                    hiddenSubjectIdsCsv = "",
+                    dailyStudyMinutes = safeMinutes,
+                    completedStudyDatesCsv = "",
+                    streakFreezers = 0,
+                    unlockedMascotIdsCsv = "",
+                    equippedMascotId = MascotCatalog.DEFAULT_MASCOT_ID,
+                    purchasedColorHexesCsv = "#FFFFFF",
+                    mascotBlendHex = "#FFFFFF",
+                    points = 0,
+                    streakDays = 0,
                     completedActivitiesToday = 0,
                     dailyGoalTarget = 3,
-                    weeklyActivityCsv = "0,0,0,0,0,0,1",
+                    weeklyActivityCsv = "0,0,0,0,0,0,0",
                     isNewAccount = true
                 )
                 result.onSuccess {
@@ -268,14 +325,19 @@ class CloudSocialViewModel(
                         languageCode = languageCode,
                         lastActiveDateKey = todayDateKey,
                         selectedSubjectsCsv = csv,
-                        points = 50L,
-                        streakDays = 1L,
+                        dailyStudyMinutes = safeMinutes.toLong(),
+                        equippedMascotId = MascotCatalog.DEFAULT_MASCOT_ID,
+                        purchasedColorHexesCsv = "#FFFFFF",
+                        mascotBlendHex = "#FFFFFF",
+                        points = 0L,
+                        streakDays = 0L,
                         completedActivitiesToday = 0L,
                         dailyGoalTarget = 3L,
-                        weeklyActivityCsv = "0,0,0,0,0,0,1"
+                        weeklyActivityCsv = "0,0,0,0,0,0,0"
                     )
                     _myAccount.value = fresh
                     _needsOnboarding.value = false
+                    launch { repo.ensureDefaultSaviPeersLinked(email, fresh.displayName) }
                     _socialToast.value = "Perfil creat i sincronitzat al núvol!"
                     onSuccess(fresh)
                 }.onFailure { e ->
@@ -299,6 +361,14 @@ class CloudSocialViewModel(
         languageCode: String,
         lastActiveDateKey: String,
         selectedSubjectsCsv: String,
+        hiddenSubjectIdsCsv: String = "",
+        dailyStudyMinutes: Int = 15,
+        completedStudyDatesCsv: String = "",
+        streakFreezers: Int = 0,
+        unlockedMascotIdsCsv: String = "",
+        equippedMascotId: String = MascotCatalog.DEFAULT_MASCOT_ID,
+        purchasedColorHexesCsv: String = "#FFFFFF",
+        mascotBlendHex: String = "#FFFFFF",
         points: Int,
         streakDays: Int,
         completedActivitiesToday: Int,
@@ -318,6 +388,14 @@ class CloudSocialViewModel(
                 languageCode = languageCode,
                 lastActiveDateKey = lastActiveDateKey.ifBlank { todayDateKey },
                 selectedSubjectsCsv = selectedSubjectsCsv,
+                hiddenSubjectIdsCsv = hiddenSubjectIdsCsv,
+                dailyStudyMinutes = dailyStudyMinutes,
+                completedStudyDatesCsv = completedStudyDatesCsv,
+                streakFreezers = streakFreezers,
+                unlockedMascotIdsCsv = unlockedMascotIdsCsv,
+                equippedMascotId = equippedMascotId,
+                purchasedColorHexesCsv = purchasedColorHexesCsv,
+                mascotBlendHex = mascotBlendHex,
                 points = points,
                 streakDays = streakDays,
                 completedActivitiesToday = completedActivitiesToday,
@@ -337,6 +415,14 @@ class CloudSocialViewModel(
                     languageCode = languageCode,
                     lastActiveDateKey = lastActiveDateKey.ifBlank { todayDateKey },
                     selectedSubjectsCsv = selectedSubjectsCsv,
+                    hiddenSubjectIdsCsv = hiddenSubjectIdsCsv,
+                    dailyStudyMinutes = dailyStudyMinutes.toLong(),
+                    completedStudyDatesCsv = completedStudyDatesCsv,
+                    streakFreezers = streakFreezers.toLong(),
+                    unlockedMascotIdsCsv = unlockedMascotIdsCsv,
+                    equippedMascotId = equippedMascotId,
+                    purchasedColorHexesCsv = purchasedColorHexesCsv,
+                    mascotBlendHex = mascotBlendHex,
                     points = points.toLong(),
                     streakDays = streakDays.toLong(),
                     completedActivitiesToday = completedActivitiesToday.toLong(),
@@ -379,9 +465,15 @@ class CloudSocialViewModel(
         }
     }
 
-    fun syncMascotToCloud(
+    fun syncStudyAndMascotToCloud(
         mascotId: String,
+        unlockedMascotIdsCsv: String,
         blendHex: String,
+        purchasedColorHexesCsv: String,
+        streakFreezers: Int,
+        dailyStudyMinutes: Int,
+        completedStudyDatesCsv: String,
+        hiddenSubjectIdsCsv: String,
         displayName: String,
         level: String,
         school: String,
@@ -389,7 +481,99 @@ class CloudSocialViewModel(
     ) {
         if (_myAccount.value == null) return
         viewModelScope.launch {
-            repo.syncMascotLook(mascotId, blendHex, displayName, level, school, email)
+            repo.syncStudyAndMascotState(
+                mascotId = mascotId,
+                unlockedMascotIdsCsv = unlockedMascotIdsCsv,
+                blendHex = blendHex,
+                purchasedColorHexesCsv = purchasedColorHexesCsv,
+                streakFreezers = streakFreezers,
+                dailyStudyMinutes = dailyStudyMinutes,
+                completedStudyDatesCsv = completedStudyDatesCsv,
+                hiddenSubjectIdsCsv = hiddenSubjectIdsCsv,
+                displayName = displayName,
+                level = level,
+                school = school,
+                email = email
+            ).onSuccess {
+                _myAccount.value = _myAccount.value?.copy(
+                    equippedMascotId = mascotId,
+                    unlockedMascotIdsCsv = unlockedMascotIdsCsv,
+                    mascotBlendHex = blendHex,
+                    purchasedColorHexesCsv = purchasedColorHexesCsv,
+                    streakFreezers = streakFreezers.toLong(),
+                    dailyStudyMinutes = dailyStudyMinutes.toLong(),
+                    completedStudyDatesCsv = completedStudyDatesCsv,
+                    hiddenSubjectIdsCsv = hiddenSubjectIdsCsv
+                )
+            }
+        }
+    }
+
+    // ---- Cloud Workspace Subcollection Sync Helpers ----
+    fun syncNoteToCloud(noteId: String, subjectId: String, topicName: String, fileName: String, fileType: String, extractedText: String, sizeBytes: Long, isBookmarked: Boolean, createdAtMs: Long) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudNote(noteId, subjectId, topicName, fileName, fileType, extractedText, sizeBytes, isBookmarked, createdAtMs)
+        }
+    }
+
+    fun deleteNoteFromCloud(noteId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch { repo.deleteCloudNote(noteId) }
+    }
+
+    fun syncArtifactToCloud(artifactId: String, subjectId: String, topicName: String, artifactType: String, title: String, contentJson: String, updatedAtMs: Long) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudStudyArtifact(artifactId, subjectId, topicName, artifactType, title, contentJson, updatedAtMs)
+        }
+    }
+
+    fun deleteArtifactFromCloud(artifactId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch { repo.deleteCloudStudyArtifact(artifactId) }
+    }
+
+    fun syncCustomSubjectToCloud(subjectId: String, name: String, shortName: String, colorHex: String, topicsCsv: String, createdAtMs: Long) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudCustomSubject(subjectId, name, shortName, colorHex, topicsCsv, createdAtMs)
+        }
+    }
+
+    fun deleteCustomSubjectFromCloud(subjectId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch { repo.deleteCloudCustomSubject(subjectId) }
+    }
+
+    fun syncTaskToCloud(taskId: String, subjectId: String, title: String, description: String, dueDateMillis: Long, priority: String, status: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudTask(taskId, subjectId, title, description, dueDateMillis, priority, status)
+        }
+    }
+
+    fun deleteTaskFromCloud(taskId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch { repo.deleteCloudTask(taskId) }
+    }
+
+    fun syncEventToCloud(eventId: String, subjectId: String, title: String, description: String, eventType: String, dateMillis: Long, timeLabel: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudCalendarEvent(eventId, subjectId, title, description, eventType, dateMillis, timeLabel)
+        }
+    }
+
+    fun deleteEventFromCloud(eventId: String) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch { repo.deleteCloudCalendarEvent(eventId) }
+    }
+
+    fun syncTeacherMessageToCloud(messageId: String, subjectId: String, senderRole: String, text: String, createdAtMs: Long) {
+        if (_myAccount.value == null) return
+        viewModelScope.launch {
+            repo.saveCloudTeacherMessage(messageId, subjectId, senderRole, text, createdAtMs)
         }
     }
 
@@ -407,7 +591,7 @@ class CloudSocialViewModel(
             repo.findPeerByEmail(cleanEmail)
                 .onSuccess { entry ->
                     if (entry == null) {
-                        _socialError.value = "No hi ha cap compte de PiuApunts registrat amb «$cleanEmail» encara."
+                        _socialError.value = "«$cleanEmail» encara no ha iniciat sessió a PiuApunts. Quan s'hi connecti al núvol apareixerà llest per xatejar."
                     } else if (entry.userId == uid) {
                         _socialError.value = "Aquest és el teu propi correu electrònic!"
                     } else {
@@ -416,10 +600,10 @@ class CloudSocialViewModel(
                             peerName = entry.displayName,
                             chatId = buildChatId(uid, entry.userId),
                             peerEmailHint = cleanEmail,
-                            peerMascotId = entry.mascotId,
+                            peerMascotId = MascotCatalog.normalizeId(entry.mascotId),
                             peerBlendHex = entry.mascotBlendHex
                         )
-                        _socialToast.value = "Xat obert amb ${entry.displayName} ($cleanEmail)"
+                        _socialToast.value = "Xat obert amb ${entry.displayName}"
                         onFound(entry.userId, entry.displayName, cleanEmail)
                     }
                 }
@@ -449,7 +633,7 @@ class CloudSocialViewModel(
                                 initials = entry.initials,
                                 level = entry.level,
                                 school = entry.school,
-                                mascotId = entry.mascotId,
+                                mascotId = MascotCatalog.normalizeId(entry.mascotId),
                                 mascotBlendHex = entry.mascotBlendHex
                             )
                             repo.sendFriendRequest(myName, target)
@@ -498,7 +682,7 @@ class CloudSocialViewModel(
         }
     }
 
-    // ---- Notifications Watcher ----
+    // ---- Notifications Watcher & Duel Settlement ----
     private fun handleFriendRequestNotifications(list: List<FriendRequestDoc>) {
         val incomingPending = list.filter { it.toUid == uid && it.status == "pending" }
         if (!requestsSeeded) {
@@ -536,6 +720,50 @@ class CloudSocialViewModel(
         }
     }
 
+    private fun checkAndSettleFinishedDuels(list: List<CloudChallengeDoc>) {
+        val handler = onDuelPointsSettled ?: return
+        list.forEach { ch ->
+            if (ch.id.isBlank() || ch.status != "finished" || !ch.allParticipantsFinished()) return@forEach
+            val key = "settled_${ch.id}"
+            if (duelSettlementPrefs.getBoolean(key, false)) return@forEach
+            val participantIds = ch.realParticipantUids()
+            if (uid !in participantIds || participantIds.size < 2) return@forEach
+
+            // Rank participants by highest correct answers, then fastest time
+            val ranked = if (ch.participantStates.isNotEmpty()) {
+                participantIds.map { pUid ->
+                    val state = ch.participantStates[pUid].orEmpty()
+                    val corr = (state["correct"] as? Number)?.toInt() ?: 0
+                    val time = (state["timeSec"] as? Number)?.toInt() ?: Int.MAX_VALUE
+                    Triple(pUid, corr, time)
+                }
+            } else {
+                listOf(
+                    Triple(ch.creatorId, ch.creatorCorrect.toInt(), ch.creatorTimeSec.toInt()),
+                    Triple(ch.opponentId, ch.opponentCorrect.toInt(), ch.opponentTimeSec.toInt())
+                )
+            }.sortedWith(compareByDescending<Triple<String, Int, Int>> { it.second }.thenBy { it.third })
+
+            val topCorrect = ranked.firstOrNull()?.second ?: 0
+            val topTime = ranked.firstOrNull()?.third ?: 0
+            val myRow = ranked.firstOrNull { it.first == uid } ?: return@forEach
+            val won = myRow.second == topCorrect && myRow.third == topTime
+
+            val delta = if (won) {
+                MascotCatalog.duelWinReward(participantIds.size)
+            } else {
+                -MascotCatalog.DUEL_LOSS_PENALTY
+            }
+            duelSettlementPrefs.edit().putBoolean(key, true).apply()
+            handler(delta)
+            _socialToast.value = if (won) {
+                "Has guanyat el desafiament «${ch.topicTitle}»! (+$delta punts)"
+            } else {
+                "Desafiament «${ch.topicTitle}» finalitzat ($delta punts)."
+            }
+        }
+    }
+
     // ---- Daily AI Challenge ----
     private fun subjectForToday() = EducationCatalog.subjects.let { list ->
         val dayOfYear = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
@@ -564,7 +792,7 @@ class CloudSocialViewModel(
                     throw e
                 } catch (e: Exception) {
                     if (PiuAiService.isQuotaError(e)) {
-                        _socialToast.value = "Quota gratuïta superada: hem carregat el test diari base de ${subj.shortName} sense càrrecs."
+                        _socialToast.value = "Quota gratuïta superada: hem carregat el test diari base de ${subj.shortName}."
                         subj.quizQuestions.take(5)
                     } else {
                         throw e
@@ -580,7 +808,7 @@ class CloudSocialViewModel(
                     topicTitle = "${subj.name}: $themeHint",
                     questions = questions
                 ).onSuccess {
-                    _socialToast.value = "Test diari d'avui llest! Bona sort!"
+                    _socialToast.value = "Test diari d'avui llest!"
                 }.onFailure { err ->
                     _socialError.value = err.localizedMessage ?: "No s'ha pogut desar el test diari."
                 }
@@ -610,9 +838,10 @@ class CloudSocialViewModel(
                 total = total,
                 timeSec = timeSec
             ).onSuccess {
-                val reward = 20 + score * 10
-                onAwardLocalPoints(reward)
-                _socialToast.value = "Resultat enviat al rànquing diari! (+$reward punts)"
+                val delta = MascotCatalog.quizPointsDelta(score, total)
+                onAwardLocalPoints(delta)
+                val label = if (delta >= 0) "+$delta punts" else "$delta punts"
+                _socialToast.value = "Resultat enviat al rànquing diari ($label)"
             }.onFailure { e ->
                 _socialError.value = e.localizedMessage ?: "No s'ha pogut desar la puntuació diària."
             }
@@ -677,7 +906,6 @@ class CloudSocialViewModel(
                 questions = questions,
                 challengeDateKey = dateKey
             ).onSuccess { challengeId ->
-                // Also post an interactive invite message inside their 1:1 chat
                 repo.sendChatMessage(
                     myName = myName,
                     peerUid = opponent.userId,
@@ -718,7 +946,7 @@ class CloudSocialViewModel(
                 questions = questions,
                 challengeDateKey = dateKey
             ).onSuccess { challengeId ->
-                _socialToast.value = "Enllaç de repte creat! Comparteix-lo amb qui vulguis."
+                _socialToast.value = "Enllaç de desafiament creat! Comparteix-lo amb qui vulguis."
                 onCreated(challengeId, topicTitle)
             }.onFailure { err ->
                 _socialError.value = err.localizedMessage ?: "No s'ha pogut crear l'enllaç de repte."
@@ -747,7 +975,7 @@ class CloudSocialViewModel(
         viewModelScope.launch {
             repo.respondToChallengeInvite(challenge.id, accept)
                 .onSuccess {
-                    _socialToast.value = if (accept) "Repte acceptat! A jugar!" else "Invitació rebutjada."
+                    _socialToast.value = if (accept) "Desafiament acceptat!" else "Invitació rebutjada."
                 }
                 .onFailure { _socialError.value = it.localizedMessage ?: "Error actualitzant el repte." }
         }
@@ -755,20 +983,14 @@ class CloudSocialViewModel(
 
     fun updateChallengeProgress(
         challenge: CloudChallengeDoc,
+        myName: String = _myAccount.value?.displayName ?: "Estudiant",
         completed: Int,
         correct: Int,
         timeSec: Int,
-        finished: Boolean,
-        onAwardFinishedPoints: ((Int) -> Unit)? = null
+        finished: Boolean
     ) {
         viewModelScope.launch {
-            repo.updateMyChallengeProgress(challenge, completed, correct, timeSec, finished)
-                .onSuccess {
-                    if (finished && onAwardFinishedPoints != null) {
-                        val pts = 25 + correct * 10
-                        onAwardFinishedPoints(pts)
-                    }
-                }
+            repo.updateMyChallengeProgress(challenge, myName, completed, correct, timeSec, finished)
                 .onFailure { err ->
                     _socialError.value = err.localizedMessage ?: "No s'ha pogut actualitzar el progrés."
                 }
@@ -782,7 +1004,7 @@ class CloudSocialViewModel(
             peerUid = peerUid,
             peerName = peerName,
             chatId = buildChatId(uid, peerUid),
-            peerMascotId = profile?.mascotId ?: com.example.data.model.MascotCatalog.fallbackMascotForUid(peerUid),
+            peerMascotId = MascotCatalog.normalizeId(profile?.mascotId),
             peerBlendHex = profile?.mascotBlendHex ?: "#FFFFFF"
         )
     }

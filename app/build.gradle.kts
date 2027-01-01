@@ -20,6 +20,29 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    fun readOptionalSecret(key: String): String {
+      val envFile = rootProject.file(".env")
+      val fromFile = if (envFile.exists()) {
+        envFile.readLines()
+          .firstOrNull { line ->
+            val trimmed = line.trim()
+            trimmed.startsWith("$key=") && !trimmed.startsWith("#")
+          }
+          ?.substringAfter("=")
+          ?.trim()
+          ?.removeSurrounding("\"")
+          ?.removeSurrounding("'")
+          .orEmpty()
+      } else {
+        ""
+      }
+      val raw = fromFile.ifBlank { System.getenv(key).orEmpty().trim() }
+      val escaped = raw.replace("\\", "\\\\").replace("\"", "\\\"")
+      return "\"$escaped\""
+    }
+    buildConfigField("String", "PIU_EMAIL_WEBHOOK_URL", readOptionalSecret("PIU_EMAIL_WEBHOOK_URL"))
+    buildConfigField("String", "PIU_RESEND_API_KEY", readOptionalSecret("PIU_RESEND_API_KEY"))
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -61,7 +84,7 @@ android {
     }
   }
   androidResources {
-    localeFilters += listOf("ca", "es", "gl", "eu", "oc", "en", "pt", "ar")
+    localeFilters += listOf("ca", "es", "gl", "eu", "oc", "en", "pt", "ar", "fr", "it", "de", "zh")
   }
   packaging {
     resources {
@@ -99,7 +122,13 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.addAll(
+    listOf(
+      "FIREBASE_APPCHECK_DEBUG_TOKEN",
+      "PIU_EMAIL_WEBHOOK_URL",
+      "PIU_RESEND_API_KEY"
+    )
+  )
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }

@@ -28,11 +28,18 @@ data class UserProfileEntity(
     val isPreseededSample: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val schoolLocation: String = "",
-    val lastActiveDateKey: String = ""
+    val lastActiveDateKey: String = "",
+    val dailyStudyMinutes: Int = 15,
+    val completedStudyDatesCsv: String = "",
+    val hiddenSubjectIdsCsv: String = ""
 ) {
     val fullName: String get() = "$firstName $lastName".trim()
     val selectedSubjects: List<String>
         get() = selectedSubjectsCsv.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+    val hiddenSubjectIds: Set<String>
+        get() = hiddenSubjectIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    val completedStudyDates: Set<String>
+        get() = completedStudyDatesCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     val weeklyActivity: List<Int>
         get() = weeklyActivityCsv.split(",").mapNotNull { it.trim().toIntOrNull() }.ifEmpty { listOf(0, 0, 0, 0, 0, 0, 0) }
     val userLevelTitle: String
@@ -162,3 +169,30 @@ data class AchievementEntity(
     val iconKey: String,
     val isUnlocked: Boolean
 )
+
+@Entity(tableName = "study_artifacts")
+data class StudyArtifactEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val userEmail: String,
+    val cloudId: String,
+    val subjectId: String,
+    val topicName: String,
+    val artifactType: String, // "FLASHCARDS", "OUTLINE", "CONCEPT_MAP"
+    val title: String,
+    val contentJson: String,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_subjects")
+data class CustomSubjectEntity(
+    @PrimaryKey val subjectId: String,
+    val userEmail: String,
+    val name: String,
+    val shortName: String,
+    val colorHex: String,
+    val topicsCsv: String,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    val topicsList: List<String>
+        get() = topicsCsv.split("|").map { it.trim() }.filter { it.isNotEmpty() }
+}

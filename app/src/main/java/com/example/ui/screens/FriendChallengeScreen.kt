@@ -179,9 +179,9 @@ fun FriendChallengeScreen(
                     friendName = selectedFriend.displayName
                 )
                 val pts = when (outcome.winner) {
-                    FriendChallengeWinner.USER -> 45
-                    FriendChallengeWinner.TIE -> 30
-                    FriendChallengeWinner.FRIEND -> 20
+                    FriendChallengeWinner.USER -> MascotCatalog.duelWinReward(2)
+                    FriendChallengeWinner.TIE -> 0
+                    FriendChallengeWinner.FRIEND -> -MascotCatalog.DUEL_LOSS_PENALTY
                 }
                 onChallengeCompleted(pts)
                 rewardGranted = true
@@ -285,7 +285,7 @@ fun FriendChallengeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 MascotAvatar(
-                                    mascotId = MascotCatalog.fallbackMascotForUid(friend.id),
+                                    mascotId = "",
                                     blendColorArgb = MascotCatalog.DEFAULT_BLEND_ARGB,
                                     size = 44.dp
                                 )
@@ -554,10 +554,11 @@ fun FriendChallengeScreen(
                     FriendChallengeWinner.FRIEND -> "Gran esforç! Ha guanyat ${selectedFriend.displayName}"
                 }
                 val bonusPts = when (outcome.winner) {
-                    FriendChallengeWinner.USER -> 45
-                    FriendChallengeWinner.TIE -> 30
-                    FriendChallengeWinner.FRIEND -> 20
+                    FriendChallengeWinner.USER -> MascotCatalog.duelWinReward(2)
+                    FriendChallengeWinner.TIE -> 0
+                    FriendChallengeWinner.FRIEND -> -MascotCatalog.DUEL_LOSS_PENALTY
                 }
+                val bonusLabel = if (bonusPts > 0) "+$bonusPts punts aconseguits" else if (bonusPts < 0) "$bonusPts punts" else "Empat (0 punts)"
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -580,7 +581,11 @@ fun FriendChallengeScreen(
                             textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(8.dp))
-                        PiuStatusChip(label = "+$bonusPts punts aconseguits")
+                        PiuStatusChip(
+                            label = bonusLabel,
+                            containerColor = if (bonusPts < 0) MaterialTheme.colorScheme.errorContainer else extras.turquoiseSoft,
+                            contentColor = if (bonusPts < 0) MaterialTheme.colorScheme.onErrorContainer else extras.onTurquoiseSoft
+                        )
                     }
 
                     item {

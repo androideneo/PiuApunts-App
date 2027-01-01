@@ -131,4 +131,30 @@ interface PiuApuntsDao {
 
     @Query("SELECT COUNT(*) FROM challenges WHERE LOWER(userEmail) = LOWER(:email)")
     suspend fun countChallenges(email: String): Int
+
+    // Study Artifacts (Flashcards, Outlines, Concept Maps)
+    @Query("SELECT * FROM study_artifacts WHERE LOWER(userEmail) = LOWER(:email) ORDER BY updatedAt DESC")
+    fun observeStudyArtifacts(email: String): Flow<List<StudyArtifactEntity>>
+
+    @Query("SELECT * FROM study_artifacts WHERE LOWER(userEmail) = LOWER(:email) AND cloudId = :cloudId LIMIT 1")
+    suspend fun getStudyArtifactByCloudId(email: String, cloudId: String): StudyArtifactEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStudyArtifact(artifact: StudyArtifactEntity): Long
+
+    @Query("DELETE FROM study_artifacts WHERE id = :id")
+    suspend fun deleteStudyArtifact(id: Long)
+
+    // Custom Subjects & Topics
+    @Query("SELECT * FROM custom_subjects WHERE LOWER(userEmail) = LOWER(:email) ORDER BY createdAt ASC")
+    fun observeCustomSubjects(email: String): Flow<List<CustomSubjectEntity>>
+
+    @Query("SELECT * FROM custom_subjects WHERE LOWER(userEmail) = LOWER(:email) AND subjectId = :subjectId LIMIT 1")
+    suspend fun getCustomSubject(email: String, subjectId: String): CustomSubjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomSubject(subject: CustomSubjectEntity)
+
+    @Query("DELETE FROM custom_subjects WHERE LOWER(userEmail) = LOWER(:email) AND subjectId = :subjectId")
+    suspend fun deleteCustomSubject(email: String, subjectId: String)
 }

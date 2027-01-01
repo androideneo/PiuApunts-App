@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,14 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
-import com.example.ui.theme.EmojiEvents
-import com.example.ui.theme.GroupAdd
-import com.example.ui.theme.LocalFireDepartment
-import com.example.ui.theme.Quiz
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +35,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,33 +52,85 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.AchievementEntity
 import com.example.data.db.ChallengeEntity
+import com.example.data.db.CustomSubjectEntity
+import com.example.data.db.NoteDocumentEntity
 import com.example.data.db.TeacherMessageEntity
 import com.example.data.db.UserProfileEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
+import com.example.data.model.OpenChallengeEvaluation
+import com.example.data.model.OpenChallengePrompt
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
 import com.example.ui.components.PiuMascot
 import com.example.ui.components.PiuProgressBar
 import com.example.ui.components.PiuStatusChip
 import com.example.ui.components.PiuSubjectBadge
+import com.example.ui.components.ThreeDotsThinkingIndicator
+import com.example.ui.theme.AutoAwesome
+import com.example.ui.theme.EmojiEvents
+import com.example.ui.theme.GroupAdd
+import com.example.ui.theme.LocalFireDepartment
 import com.example.ui.theme.LocalPiuExtras
-import com.example.ui.theme.MascotFrameOption
 import com.example.ui.theme.PiuCoral
-import com.example.ui.theme.PiuTurquoise
+import com.example.ui.theme.PiuSuccess
+import com.example.ui.theme.Quiz
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private data class TeacherChannelUi(
+    val subjectId: String,
+    val subjectName: String,
+    val teacherName: String,
+    val officeHoursLabel: String,
+    val isAvailableNow: Boolean,
+    val color: Color
+)
 
 @Composable
 fun CommunicationScreen(
     messages: List<TeacherMessageEntity>,
     initialSubjectId: String?,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
+    hiddenSubjectIds: Set<String> = emptySet(),
+    typingSubjectIds: Set<String> = emptySet(),
     onBack: () -> Unit,
     onMarkRead: (String) -> Unit,
     onSendMessage: (String, String) -> Unit
 ) {
     var activeSubjectId by rememberSaveable { mutableStateOf(initialSubjectId) }
     var draftText by rememberSaveable { mutableStateOf("") }
+    val currentHour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+
+    val channels = remember(customSubjects, hiddenSubjectIds, currentHour) {
+        val builtIn = EducationCatalog.subjects
+            .filter { it.id !in hiddenSubjectIds }
+            .map { s ->
+                TeacherChannelUi(
+                    subjectId = s.id,
+                    subjectName = s.name,
+                    teacherName = s.teacherName,
+                    officeHoursLabel = s.officeHoursLabel(),
+                    isAvailableNow = s.isAvailableAtHour(currentHour),
+                    color = s.color
+                )
+            }
+        val custom = customSubjects
+            .filter { it.subjectId !in hiddenSubjectIds }
+            .map { cs ->
+                TeacherChannelUi(
+                    subjectId = cs.subjectId,
+                    subjectName = cs.name,
+                    teacherName = "Prof. de ${cs.name}",
+                    officeHoursLabel = "16:00 – 18:00",
+                    isAvailableNow = currentHour in 16 until 18,
+                    color = Color(MascotCatalog.hexToArgb(cs.colorHex).toInt())
+                )
+            }
+        builtIn + custom
+    }
 
     BackHandler {
         if (activeSubjectId != null && initialSubjectId == null) {
@@ -99,7 +144,7 @@ fun CommunicationScreen(
         activeSubjectId?.let { onMarkRead(it) }
     }
 
-    val timeFmt = SimpleDateFormat("d MMM · HH:mm", Locale.forLanguageTag("ca-ES"))
+    val timeFmt = remember { SimpleDateFormat("d MMM · HH:mm", Locale.forLanguageTag("ca-ES")) }
 
     Column(
         modifier = Modifier
@@ -114,8 +159,12 @@ fun CommunicationScreen(
                 ) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Tornar") }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Comunicació", style = MaterialTheme.typography.titleLarge)
-                        Text("Canal amb el professorat (vista de demostració)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Professorat per assignatura", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Cada docent respon amb el seu horari d'atenció.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -125,21 +174,36 @@ fun CommunicationScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(EducationCatalog.subjects) { subj ->
-                    val subjMsgs = messages.filter { it.subjectId == subj.id }
+                items(channels, key = { it.subjectId }) { ch ->
+                    val subjMsgs = messages.filter { it.subjectId == ch.subjectId }
                     val last = subjMsgs.lastOrNull()
                     val unreadCount = subjMsgs.count { it.isUnread }
-                    PiuCard(onClick = { activeSubjectId = subj.id }) {
+                    PiuCard(onClick = { activeSubjectId = ch.subjectId }) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            PiuSubjectBadge(subjectId = subj.id, color = subj.color, size = 46.dp)
+                            PiuSubjectBadge(subjectId = ch.subjectId, color = ch.color, size = 46.dp)
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(subj.teacherRole, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(ch.teacherName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(if (ch.isAvailableNow) PiuSuccess else MaterialTheme.colorScheme.outline)
+                                    )
+                                }
                                 Text(
-                                    last?.text ?: "Encara no hi ha missatges.",
+                                    "${ch.subjectName} · Horari ${ch.officeHoursLabel}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ch.isAvailableNow) PiuSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    last?.text ?: "Escriu un dubte breu de l'assignatura.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -169,8 +233,16 @@ fun CommunicationScreen(
                 }
             }
         } else {
-            val subject = EducationCatalog.subjectById(activeSubjectId!!) ?: return
-            val thread = messages.filter { it.subjectId == subject.id }
+            val ch = channels.firstOrNull { it.subjectId == activeSubjectId } ?: TeacherChannelUi(
+                subjectId = activeSubjectId!!,
+                subjectName = activeSubjectId!!,
+                teacherName = "Professorat",
+                officeHoursLabel = "16:00 – 18:00",
+                isAvailableNow = currentHour in 16 until 18,
+                color = MaterialTheme.colorScheme.primary
+            )
+            val thread = messages.filter { it.subjectId == ch.subjectId }
+            val isTyping = ch.subjectId in typingSubjectIds
 
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
                 Row(
@@ -180,11 +252,21 @@ fun CommunicationScreen(
                     IconButton(onClick = {
                         if (initialSubjectId != null) onBack() else activeSubjectId = null
                     }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Tornar") }
-                    PiuSubjectBadge(subjectId = subject.id, color = subject.color, size = 38.dp)
+                    PiuSubjectBadge(subjectId = ch.subjectId, color = ch.color, size = 38.dp)
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(subject.teacherRole, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Dades de demostració locals", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(ch.teacherName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            when {
+                                isTyping -> "escrivint..."
+                                ch.isAvailableNow -> "En línia · ${ch.subjectName} (${ch.officeHoursLabel})"
+                                else -> "Fora d'horari · Atenció ${ch.officeHoursLabel}"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (ch.isAvailableNow || isTyping) PiuSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -222,6 +304,27 @@ fun CommunicationScreen(
                         }
                     }
                 }
+                if (isTyping) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp
+                            ) {
+                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                                    ThreeDotsThinkingIndicator(
+                                        dotSize = 7.dp,
+                                        dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
@@ -238,7 +341,7 @@ fun CommunicationScreen(
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier.weight(1f)
                     )
-                    val sendEnabled = draftText.isNotBlank()
+                    val sendEnabled = draftText.isNotBlank() && !isTyping
                     val extras = LocalPiuExtras.current
                     Surface(
                         shape = CircleShape,
@@ -247,7 +350,7 @@ fun CommunicationScreen(
                             .size(48.dp)
                             .clip(CircleShape)
                             .clickable(enabled = sendEnabled) {
-                                onSendMessage(subject.id, draftText)
+                                onSendMessage(ch.subjectId, draftText)
                                 draftText = ""
                             }
                     ) {
@@ -270,18 +373,30 @@ fun ChallengesScreen(
     user: UserProfileEntity,
     challenges: List<ChallengeEntity>,
     achievements: List<AchievementEntity>,
-    selectedMascotFrame: MascotFrameOption,
+    notes: List<NoteDocumentEntity> = emptyList(),
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
+    activeOpenChallenge: OpenChallengePrompt? = null,
+    isGeneratingOpenChallenge: Boolean = false,
+    isEvaluatingOpenChallenge: Boolean = false,
+    lastOpenChallengeResult: OpenChallengeEvaluation? = null,
     streakShields: Int = 0,
-    onSelectMascotFrame: (MascotFrameOption) -> Unit,
+    onGenerateOpenChallenge: (String, String, List<NoteDocumentEntity>) -> Unit = { _, _, _ -> },
+    onSubmitOpenChallengeAnswer: (String) -> Unit = {},
+    onDismissOpenChallenge: () -> Unit = {},
     onOpenMascotShop: () -> Unit = {},
-    onClaimChallenge: (ChallengeEntity) -> Unit,
-    onAdvanceChallenge: (ChallengeEntity) -> Unit,
     onOpenFriendChallenge: () -> Unit,
     onOpenRealChallenges: () -> Unit,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val extras = LocalPiuExtras.current
+
+    val subjectOptions = remember(customSubjects) {
+        EducationCatalog.subjects.map { it.id to it.name } + customSubjects.map { it.subjectId to it.name }
+    }
+    var challengeSubjectId by rememberSaveable { mutableStateOf("math") }
+    var challengeTopic by rememberSaveable { mutableStateOf("General") }
+    var answerDraft by rememberSaveable(activeOpenChallenge?.prompt) { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -294,7 +409,7 @@ fun ChallengesScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Tornar") }
-                Text("Reptes i assoliments", style = MaterialTheme.typography.titleLarge)
+                Text("Reptes, punts i assoliments", style = MaterialTheme.typography.titleLarge)
             }
         }
 
@@ -308,8 +423,8 @@ fun ChallengesScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         PiuMascot(mood = MascotMood.CELEBRATING, size = 86.dp)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cada dia és una nova oportunitat!", style = MaterialTheme.typography.titleMedium, color = extras.onYellowSoft)
-                            Spacer(Modifier.height(6.dp))
+                            Text("Cada repte suma de veritat!", style = MaterialTheme.typography.titleMedium, color = extras.onYellowSoft)
+                            Spacer(Modifier.height(4.dp))
                             Text("${user.points} punts · ${user.streakDays} dies seguits", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = extras.onYellowSoft)
                             Text(user.userLevelTitle, style = MaterialTheme.typography.bodySmall, color = extras.onYellowSoft.copy(alpha = 0.85f))
                             Spacer(Modifier.height(8.dp))
@@ -319,23 +434,172 @@ fun ChallengesScreen(
                 }
             }
 
-            // Mascot Shop & Frame Customization
+            // Open Written / Problem Challenge graded by AI
             item {
-                PiuCard {
+                PiuCard(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    borderColor = extras.actionTeal.copy(alpha = 0.45f)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Personalitza la mascota", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Escuts de ratxa actius: $streakShields · Fes servir punts per desbloquejar mascotes!",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Text("Repte obert amb IA (Redacció / Problema)", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        PiuStatusChip(label = "5/10 = +20 pts")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "No és un test: la IA et proposa un problema o pregunta de desenvolupament i la corregeix. A partir d'un 5 sumes +20 a +40 punts; si suspens, en resta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    if (activeOpenChallenge == null) {
+                        PiuDropdown(
+                            label = "Assignatura del repte",
+                            selected = subjectOptions.firstOrNull { it.first == challengeSubjectId }?.second ?: "Matemàtiques",
+                            options = subjectOptions.map { it.second },
+                            onSelected = { name ->
+                                challengeSubjectId = subjectOptions.firstOrNull { it.second == name }?.first ?: "math"
+                            }
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = challengeTopic,
+                            onValueChange = { challengeTopic = it },
+                            label = { Text("Tema o focus del repte") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                val matchingNotes = notes.filter { it.subjectId == challengeSubjectId && it.isAiReadable }
+                                onGenerateOpenChallenge(challengeSubjectId, challengeTopic, matchingNotes)
+                            },
+                            enabled = !isGeneratingOpenChallenge,
+                            colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                            modifier = Modifier.fillMaxWidth().testTag("generate_open_challenge_button")
+                        ) {
+                            if (isGeneratingOpenChallenge) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = extras.onActionTeal)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Preparant repte amb IA...")
+                            } else {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Generar repte d'avui")
+                            }
+                        }
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = extras.skySoft.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(activeOpenChallenge.topic, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(activeOpenChallenge.prompt, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = answerDraft,
+                            onValueChange = { answerDraft = it },
+                            label = { Text("La teva resposta / resolució") },
+                            minLines = 4,
+                            maxLines = 8,
+                            enabled = !isEvaluatingOpenChallenge && lastOpenChallengeResult == null,
+                            modifier = Modifier.fillMaxWidth().testTag("open_challenge_answer_input")
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        if (lastOpenChallengeResult == null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = onDismissOpenChallenge,
+                                    enabled = !isEvaluatingOpenChallenge,
+                                    modifier = Modifier.weight(0.75f)
+                                ) {
+                                    Text("Canviar")
+                                }
+                                Button(
+                                    onClick = { onSubmitOpenChallengeAnswer(answerDraft) },
+                                    enabled = answerDraft.trim().length >= 5 && !isEvaluatingOpenChallenge,
+                                    colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                                    modifier = Modifier.weight(1.25f).testTag("submit_open_challenge_button")
+                                ) {
+                                    if (isEvaluatingOpenChallenge) {
+                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = extras.onActionTeal)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Corregint...")
+                                    } else {
+                                        Text("Corregir amb IA")
+                                    }
+                                }
+                            }
+                        } else {
+                            val pass = lastOpenChallengeResult.pointsDelta >= 0
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (pass) extras.turquoiseSoft else extras.coralSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Nota: ${lastOpenChallengeResult.gradeOutOf10}/10",
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        PiuStatusChip(
+                                            label = if (lastOpenChallengeResult.pointsDelta >= 0) "+${lastOpenChallengeResult.pointsDelta} pts" else "${lastOpenChallengeResult.pointsDelta} pts"
+                                        )
+                                    }
+                                    Text(lastOpenChallengeResult.feedback, style = MaterialTheme.typography.bodySmall)
+                                    Button(
+                                        onClick = onDismissOpenChallenge,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Nou repte")
+                                    }
+                                }
+                            }
                         }
                     }
+                }
+            }
+
+            // Scoring rules summary
+            item {
+                PiuCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)) {
+                    Text("Com es guanyen i es perden punts", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "• Repte obert IA: +20 pts amb un 5 (fins a +40; resta si suspens)\n" +
+                            "• Tests: +40 pts (100%), +20 pts (>=50%), -20 pts (<50%)\n" +
+                            "• Pujar apunts: +10 pts per arxiu desat al núvol\n" +
+                            "• Desafios multijugador: jugadors x 10 pts per guanyar / -10 pts si perds",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Mascot Shop CTA
+            item {
+                PiuCard {
+                    Text("Botiga de mascotes, colors i escuts", style = MaterialTheme.typography.titleSmall)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Congeladors de ratxa actius: $streakShields · Desbloqueja PiuSavi (100 pts), Borradog (500), Waka Paint (750), PlumaGrafica (1000) o GATIA (5000).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = onOpenMascotShop,
@@ -344,90 +608,33 @@ fun ChallengesScreen(
                     ) {
                         Text("Obrir botiga de mascotes i colors")
                     }
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(MascotFrameOption.entries) { opt ->
-                            val selected = opt == selectedMascotFrame
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onSelectMascotFrame(opt) }
-                                    .padding(4.dp)
+                }
+            }
+
+            if (achievements.isNotEmpty()) {
+                item { Text("Assoliments", style = MaterialTheme.typography.titleMedium) }
+                items(achievements, key = { it.id }) { ach ->
+                    val icon = when (ach.iconKey) {
+                        "fire" -> Icons.Rounded.LocalFireDepartment
+                        "quiz" -> Icons.Rounded.Quiz
+                        "check" -> Icons.Rounded.CheckCircle
+                        "star" -> Icons.Rounded.Star
+                        else -> Icons.Rounded.EmojiEvents
+                    }
+                    PiuCard(containerColor = if (ach.isUnlocked) extras.turquoiseSoft.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ach.isUnlocked) extras.actionTeal else MaterialTheme.colorScheme.surfaceVariant),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(opt.color)
-                                        .border(if (selected) 3.dp else 1.dp, if (selected) PiuTurquoise else extras.cardBorder, CircleShape)
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Text(opt.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Icon(icon, contentDescription = null, tint = if (ach.isUnlocked) extras.onActionTeal else MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                        }
-                    }
-                }
-            }
-
-            listOf("Diari" to "Reptes diaris", "Setmanal" to "Reptes setmanals", "Mensual" to "Objectius mensuals").forEach { (period, heading) ->
-                val list = challenges.filter { it.period == period }
-                if (list.isNotEmpty()) {
-                    item { Text(heading, style = MaterialTheme.typography.titleMedium) }
-                    items(list, key = { it.id }) { ch ->
-                        val ready = ch.currentProgress >= ch.targetProgress && !ch.isClaimed
-                        PiuCard {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(ch.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                Spacer(Modifier.width(8.dp))
-                                PiuStatusChip(label = if (ch.isClaimed) "Completada" else "+${ch.rewardPoints} pts")
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ach.title, style = MaterialTheme.typography.titleSmall)
+                                Text(ach.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Spacer(Modifier.height(4.dp))
-                            Text(ch.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                PiuProgressBar(progress = ch.currentProgress.toFloat() / ch.targetProgress.coerceAtLeast(1).toFloat(), modifier = Modifier.weight(1f))
-                                Text("${ch.currentProgress}/${ch.targetProgress}", style = MaterialTheme.typography.labelSmall)
-                            }
-                            if (!ch.isClaimed) {
-                                Spacer(Modifier.height(8.dp))
-                                Button(
-                                    onClick = { if (ready) onClaimChallenge(ch) else onAdvanceChallenge(ch) },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (ready) extras.actionTeal else MaterialTheme.colorScheme.primary,
-                                        contentColor = if (ready) extras.onActionTeal else MaterialTheme.colorScheme.onPrimary
-                                    )
-                                ) {
-                                    Text(if (ready) "Reclama recompensa" else "Registra progrés")
-                                }
-                            }
+                            PiuStatusChip(label = if (ach.isUnlocked) "Desbloquejat" else "Pendent")
                         }
-                    }
-                }
-            }
-
-            item { Text("Assoliments", style = MaterialTheme.typography.titleMedium) }
-            items(achievements, key = { it.id }) { ach ->
-                val icon = when (ach.iconKey) {
-                    "fire" -> Icons.Rounded.LocalFireDepartment
-                    "quiz" -> Icons.Rounded.Quiz
-                    "check" -> Icons.Rounded.CheckCircle
-                    "star" -> Icons.Rounded.Star
-                    else -> Icons.Rounded.EmojiEvents
-                }
-                PiuCard(containerColor = if (ach.isUnlocked) extras.turquoiseSoft.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
-                            modifier = Modifier.size(44.dp).clip(CircleShape).background(if (ach.isUnlocked) extras.actionTeal else MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(icon, contentDescription = null, tint = if (ach.isUnlocked) extras.onActionTeal else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(ach.title, style = MaterialTheme.typography.titleSmall)
-                            Text(ach.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        PiuStatusChip(label = if (ach.isUnlocked) "Desbloquejat" else "Pendent")
                     }
                 }
             }
@@ -443,7 +650,7 @@ fun ChallengesScreen(
                 ) {
                     Icon(Icons.Rounded.EmojiEvents, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Test diari amb IA i duels reals")
+                    Text("Duels en temps real i rànquing")
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(
@@ -452,7 +659,7 @@ fun ChallengesScreen(
                 ) {
                     Icon(Icons.Rounded.GroupAdd, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Duet ràpid local (demo)")
+                    Text("Mode pràctica 1v1")
                 }
                 Spacer(Modifier.height(16.dp))
             }

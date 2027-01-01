@@ -15,9 +15,17 @@
         "municipality": { "type": "string", "description": "Municipality name" },
         "comarca": { "type": "string", "description": "Comarca name" },
         "schoolLocation": { "type": "string", "description": "Direct address/city/area of the educational center" },
-        "languageCode": { "type": "string", "description": "Preferred UI & AI language code (ca, es, gl, eu, va, oc, en, pt, ar)" },
+        "languageCode": { "type": "string", "description": "Preferred UI & AI language code (ca, es, gl, eu, va, oc, en, pt, ar, fr, it, de, zh)" },
         "lastActiveDateKey": { "type": "string", "description": "Last yyyy-MM-dd active study date for streak continuity" },
         "selectedSubjectsCsv": { "type": "string", "description": "Pipe-delimited list of selected subjects" },
+        "hiddenSubjectIdsCsv": { "type": "string", "description": "Comma-separated hidden subject IDs" },
+        "dailyStudyMinutes": { "type": "integer", "description": "Daily target focus minutes to earn streak" },
+        "completedStudyDatesCsv": { "type": "string", "description": "Comma-separated yyyy-MM-dd completed focus dates" },
+        "streakFreezers": { "type": "integer", "description": "Purchased streak freezers count" },
+        "unlockedMascotIdsCsv": { "type": "string", "description": "Comma-separated unlocked mascot IDs" },
+        "equippedMascotId": { "type": "string", "description": "Currently equipped mascot ID or empty string" },
+        "purchasedColorHexesCsv": { "type": "string", "description": "Comma-separated purchased palette hex colors" },
+        "mascotBlendHex": { "type": "string", "description": "Active mascot tint hex" },
         "points": { "type": "integer", "description": "Accumulated gamification points" },
         "streakDays": { "type": "integer", "description": "Consecutive study days streak" },
         "completedActivitiesToday": { "type": "integer", "description": "Completed study activities today" },
@@ -30,7 +38,7 @@
     },
     "PublicProfile": {
       "title": "PublicProfile",
-      "description": "Public classmate directory entry with zero PII (no email/address/birthDate). Enables classmate discovery and challenge invitations.",
+      "description": "Public classmate directory entry & global ranking with zero PII (no email/address/birthDate).",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the student" },
@@ -38,6 +46,8 @@
         "initials": { "type": "string", "description": "2-letter avatar initials" },
         "level": { "type": "string", "description": "Course level label" },
         "school": { "type": "string", "description": "School name" },
+        "mascotId": { "type": "string", "description": "Equipped mascot ID or empty string for default avatar" },
+        "mascotBlendHex": { "type": "string", "description": "Equipped mascot tint hex" },
         "points": { "type": "integer", "description": "Total points" },
         "streakDays": { "type": "integer", "description": "Current streak days" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Last sync timestamp written with FieldValue.serverTimestamp()" }
@@ -91,17 +101,19 @@
     },
     "FriendChallenge": {
       "title": "FriendChallenge",
-      "description": "Real-time head-to-head challenge duel between two classmates.",
+      "description": "Real-time head-to-head or multi-player challenge duel (2..12 participants).",
       "type": "object",
       "properties": {
         "creatorId": { "type": "string" },
         "creatorName": { "type": "string" },
         "opponentId": { "type": "string" },
         "opponentName": { "type": "string" },
-        "memberUids": { "type": "array", "description": "Exactly 2 UIDs" },
+        "memberUids": { "type": "array", "description": "2 to 12 participant UIDs" },
+        "participantStates": { "type": "object", "description": "Per-UID score, completion, timeSec, displayName" },
         "subjectId": { "type": "string" },
         "topicTitle": { "type": "string" },
         "challengeDateKey": { "type": "string" },
+        "isOpenInvite": { "type": "boolean" },
         "questions": { "type": "array", "description": "Bounded list of up to 10 quiz question maps" },
         "status": { "type": "string", "enum": ["pending", "active", "finished", "declined"] },
         "creatorCompleted": { "type": "integer" },
@@ -178,9 +190,27 @@
       "schema": { "$ref": "#/entities/AiMessage" },
       "description": "Owner-only Estudi IA chat history organized by subject and topic"
     },
+    "/users/{userId}/notes/{noteId}": {
+      "description": "Owner-only uploaded notes synced between app and web"
+    },
+    "/users/{userId}/studyArtifacts/{artifactId}": {
+      "description": "Owner-only flashcards, outlines, and concept maps"
+    },
+    "/users/{userId}/customSubjects/{subjectId}": {
+      "description": "Owner-only user-created subjects and topics"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "description": "Owner-only synced tasks"
+    },
+    "/users/{userId}/calendarEvents/{eventId}": {
+      "description": "Owner-only synced calendar events"
+    },
+    "/users/{userId}/teacherMessages/{messageId}": {
+      "description": "Owner-only AI subject teacher conversation history"
+    },
     "/publicProfiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicProfile" },
-      "description": "Non-PII public classmate directory card"
+      "description": "Non-PII public classmate directory card and ranking"
     },
     "/friendRequests/{requestId}": {
       "schema": { "$ref": "#/entities/FriendRequest" },
@@ -196,7 +226,7 @@
     },
     "/challenges/{challengeId}": {
       "schema": { "$ref": "#/entities/FriendChallenge" },
-      "description": "Live head-to-head multiplayer duels between two classmates"
+      "description": "Live multiplayer duels between classmates"
     },
     "/chats/{chatId}": {
       "schema": { "$ref": "#/entities/ChatRoom" },

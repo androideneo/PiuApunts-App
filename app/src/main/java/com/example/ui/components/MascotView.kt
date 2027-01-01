@@ -13,13 +13,18 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -46,6 +51,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.MascotCatalog
 import com.example.ui.theme.LocalPiuExtras
+import com.example.ui.theme.PiuTurquoise
 
 enum class MascotMood {
     NEUTRAL,
@@ -98,6 +104,53 @@ fun mascotBlendFilter(blendColorArgb: Long): ColorFilter? {
     }
 }
 
+private val DefaultWhatsAppBg = Color(0xFFCFD8DC)
+private val DefaultWhatsAppSilhouette = Color(0xFF607D8B)
+
+/** Animated 3 bouncing thinking dots shown when no mascot is equipped (or during WhatsApp teacher typing). */
+@Composable
+fun ThreeDotsThinkingIndicator(
+    modifier: Modifier = Modifier,
+    dotSize: Dp = 8.dp,
+    dotColor: Color = PiuTurquoise,
+    animated: Boolean = true
+) {
+    val infinite = rememberInfiniteTransition(label = "three_dots")
+    val d1 by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = if (animated) -5f else 0f,
+        animationSpec = infiniteRepeatable(tween(420, delayMillis = 0), RepeatMode.Reverse),
+        label = "d1"
+    )
+    val d2 by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = if (animated) -5f else 0f,
+        animationSpec = infiniteRepeatable(tween(420, delayMillis = 140), RepeatMode.Reverse),
+        label = "d2"
+    )
+    val d3 by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = if (animated) -5f else 0f,
+        animationSpec = infiniteRepeatable(tween(420, delayMillis = 280), RepeatMode.Reverse),
+        label = "d3"
+    )
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(d1, d2, d3).forEachIndexed { i, y ->
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .offset(y = y.dp)
+                    .clip(CircleShape)
+                    .background(dotColor.copy(alpha = if (i == 1) 0.85f else 1f))
+            )
+        }
+    }
+}
+
 @Composable
 fun PiuMascot(
     mood: MascotMood,
@@ -111,11 +164,45 @@ fun PiuMascot(
     val extras = LocalPiuExtras.current
     val mascotId = overrideMascotId ?: extras.selectedMascotId
     val blendArgb = overrideBlendColorArgb ?: extras.mascotBlendColorArgb
-    val spec = remember(mascotId) { MascotCatalog.byId(mascotId) }
-    val blendFilter = remember(blendArgb) { mascotBlendFilter(blendArgb) }
+    val spec = remember(mascotId) { MascotCatalog.byIdOrNull(mascotId) }
 
+    // No mascot equipped -> show 3 bouncing thinking dots while thinking/loading,
+    // or classic WhatsApp gray person silhouette otherwise.
+    if (spec == null) {
+        val isThinking = mood == MascotMood.THINKING || mood == MascotMood.LOADING
+        val bg = if (isThinking) extras.turquoiseSoft else DefaultWhatsAppBg
+        val border = if (isThinking) PiuTurquoise.copy(alpha = 0.6f) else DefaultWhatsAppSilhouette.copy(alpha = 0.35f)
+        val baseMod = if (showBadgeBackground) {
+            modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(bg)
+                .border(1.5.dp, border, CircleShape)
+        } else {
+            modifier.size(size)
+        }
+        Box(modifier = baseMod, contentAlignment = Alignment.Center) {
+            if (isThinking) {
+                ThreeDotsThinkingIndicator(
+                    dotSize = (size.value * 0.13f).coerceIn(5f, 10f).dp,
+                    dotColor = PiuTurquoise,
+                    animated = !extras.reducedAnimations
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = "Sense mascota equipada",
+                    tint = DefaultWhatsAppSilhouette,
+                    modifier = Modifier.size(size * 0.64f)
+                )
+            }
+        }
+        return
+    }
+
+    val blendFilter = remember(blendArgb) { mascotBlendFilter(blendArgb) }
     val isAnimated = !extras.reducedAnimations && mood != MascotMood.NEUTRAL
-    val usePollibroGif = spec.usesAnimatedGifForPollibro && isAnimated && blendFilter == null
+    val useChickGif = spec.usesAnimatedGifForChick && isAnimated && blendFilter == null
 
     val infinite = rememberInfiniteTransition(label = "mascot_idle")
     val bounceY by infinite.animateFloat(
@@ -175,7 +262,7 @@ fun PiuMascot(
     }
 
     val containerModifier = if (showBadgeBackground) {
-        val bgColor = if (usePollibroGif) Color.White else extras.mascotFrameColor
+        val bgColor = if (useChickGif) Color.White else extras.mascotFrameColor
         modifier
             .size(size)
             .scale(scale)
@@ -192,7 +279,7 @@ fun PiuMascot(
         modifier = containerModifier,
         contentAlignment = Alignment.Center
     ) {
-        if (!usePollibroGif) {
+        if (!useChickGif) {
             Image(
                 painter = painterResource(id = spec.drawableRes),
                 contentDescription = contentDescription,
@@ -229,17 +316,35 @@ fun PiuMascot(
     }
 }
 
-/** Compact circular mascot profile avatar (replaces plain initials across Profile, Social, Chats, Leaderboards). */
+/** Compact circular mascot profile avatar (classic WhatsApp gray silhouette when unequipped). */
 @Composable
 fun MascotAvatar(
     mascotId: String,
     blendColorArgb: Long = MascotCatalog.DEFAULT_BLEND_ARGB,
     size: Dp = 44.dp,
     modifier: Modifier = Modifier,
-    contentDescription: String = "Avatar de mascota"
+    contentDescription: String = "Avatar de perfil"
 ) {
     val extras = LocalPiuExtras.current
-    val spec = remember(mascotId) { MascotCatalog.byId(mascotId) }
+    val spec = remember(mascotId) { MascotCatalog.byIdOrNull(mascotId) }
+    if (spec == null) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(DefaultWhatsAppBg)
+                .border(1.dp, DefaultWhatsAppSilhouette.copy(alpha = 0.35f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Person,
+                contentDescription = contentDescription,
+                tint = DefaultWhatsAppSilhouette,
+                modifier = Modifier.size(size * 0.64f)
+            )
+        }
+        return
+    }
     val filter = remember(blendColorArgb) { mascotBlendFilter(blendColorArgb) }
     val borderCol = if ((blendColorArgb and 0x00FFFFFFL) != 0x00FFFFFFL) {
         Color(blendColorArgb.toInt()).copy(alpha = 0.85f)

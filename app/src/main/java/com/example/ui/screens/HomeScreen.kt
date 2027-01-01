@@ -20,39 +20,38 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.example.ui.theme.AutoAwesome
-import com.example.ui.theme.CalendarMonth
-import com.example.ui.theme.EmojiEvents
-import com.example.ui.theme.Forum
-import com.example.ui.theme.Groups
-import com.example.ui.theme.LocalFireDepartment
-import com.example.ui.theme.NotificationsActive
-import com.example.ui.theme.Quiz
-import com.example.ui.theme.Stars
-import com.example.ui.theme.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.db.CalendarEventEntity
 import com.example.data.db.ChallengeEntity
+import com.example.data.db.CustomSubjectEntity
 import com.example.data.db.NoteDocumentEntity
 import com.example.data.db.TaskEntity
 import com.example.data.db.UserProfileEntity
 import com.example.data.model.EducationCatalog
+import com.example.data.model.MascotCatalog
+import com.example.notifications.PiuNotificationHelper
+import com.example.ui.FocusCompletionSummary
 import com.example.ui.components.HomeworkCalendarWidgetCard
 import com.example.ui.components.MascotMood
 import com.example.ui.components.PiuCard
@@ -63,13 +62,34 @@ import com.example.ui.components.PiuStatusChip
 import com.example.ui.components.PiuSubjectBadge
 import com.example.ui.components.PiuWeeklyActivityChart
 import com.example.ui.components.priorityColor
+import com.example.ui.theme.AccountTree
+import com.example.ui.theme.AutoAwesome
+import com.example.ui.theme.CalendarMonth
+import com.example.ui.theme.EmojiEvents
+import com.example.ui.theme.Forum
+import com.example.ui.theme.Groups
+import com.example.ui.theme.LocalFireDepartment
 import com.example.ui.theme.LocalPiuExtras
+import com.example.ui.theme.NotificationsActive
+import com.example.ui.theme.NotificationsOff
 import com.example.ui.theme.PiuCoral
-import com.example.ui.theme.PiuNavy
 import com.example.ui.theme.PiuTurquoise
+import com.example.ui.theme.PlayArrow
+import com.example.ui.theme.Quiz
+import com.example.ui.theme.Stars
+import com.example.ui.theme.Stop
+import com.example.ui.theme.Timer
+import com.example.ui.theme.UploadFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private data class HomeSubjectTile(
+    val id: String,
+    val shortName: String,
+    val color: Color,
+    val avgProgress: Int
+)
 
 @Composable
 fun HomeScreen(
@@ -78,11 +98,23 @@ fun HomeScreen(
     tasks: List<TaskEntity>,
     events: List<CalendarEventEntity>,
     challenges: List<ChallengeEntity>,
+    customSubjects: List<CustomSubjectEntity> = emptyList(),
+    isStudySessionActive: Boolean = false,
+    focusTotalSeconds: Int = 900,
+    focusRemainingSeconds: Int = 900,
+    showFocusDndDialog: Boolean = false,
+    focusCompletionSummary: FocusCompletionSummary? = null,
+    onRequestStartFocus: () -> Unit = {},
+    onDismissFocusDndDialog: () -> Unit = {},
+    onConfirmStartFocus: (Boolean) -> Unit = {},
+    onStopFocusEarly: () -> Unit = {},
+    onDismissFocusCompletion: () -> Unit = {},
     onOpenSubject: (String) -> Unit,
     onOpenAllSubjects: () -> Unit,
     onOpenNotes: () -> Unit,
     onOpenAiStudio: (String?) -> Unit,
     onStartQuiz: (String) -> Unit,
+    onOpenStudyTools: () -> Unit = {},
     onOpenCalendar: () -> Unit,
     onOpenTasks: () -> Unit,
     onOpenCommunication: () -> Unit,
@@ -91,15 +123,105 @@ fun HomeScreen(
     onOpenReminders: () -> Unit,
     onOpenSponsors: () -> Unit,
     showSponsorBanner: Boolean,
-    onToggleTask: (TaskEntity) -> Unit,
-    onClaimOrAdvanceChallenge: (ChallengeEntity) -> Unit
+    onToggleTask: (TaskEntity) -> Unit
 ) {
     val extras = LocalPiuExtras.current
-    val dailyChallenge = challenges.firstOrNull { it.period == "Diari" && !it.isClaimed } ?: challenges.firstOrNull()
+    val context = LocalContext.current
     val pendingTasks = tasks.filter { it.status != "Completada" }.take(3)
-    val dateFmt = SimpleDateFormat("d MMM", Locale.forLanguageTag("ca-ES"))
-
+    val dateFmt = remember { SimpleDateFormat("d MMM", Locale.forLanguageTag("ca-ES")) }
+    val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+    val studiedToday = todayKey in user.completedStudyDates
     val greetingLine = "Bon dia, ${user.firstName}!"
+
+    val visibleSubjects = remember(user.hiddenSubjectIdsCsv, customSubjects) {
+        val hidden = user.hiddenSubjectIds
+        val builtIn = EducationCatalog.subjects
+            .filter { it.id !in hidden }
+            .map { s ->
+                HomeSubjectTile(
+                    id = s.id,
+                    shortName = s.shortName,
+                    color = s.color,
+                    avgProgress = s.topics.map { it.progressPercent }.average().toInt()
+                )
+            }
+        val custom = customSubjects
+            .filter { it.subjectId !in hidden }
+            .map { cs ->
+                HomeSubjectTile(
+                    id = cs.subjectId,
+                    shortName = cs.shortName,
+                    color = Color(MascotCatalog.hexToArgb(cs.colorHex).toInt()),
+                    avgProgress = 0
+                )
+            }
+        builtIn + custom
+    }
+
+    if (showFocusDndDialog) {
+        val hasDnd = PiuNotificationHelper.hasDndPolicyAccess(context)
+        AlertDialog(
+            onDismissRequest = onDismissFocusDndDialog,
+            icon = { Icon(Icons.Rounded.NotificationsOff, contentDescription = null, tint = extras.actionTeal) },
+            title = { Text("Silenciar notificacions d'altres apps?") },
+            text = {
+                Text(
+                    "Durant la sessió d'estudi de ${user.dailyStudyMinutes} min bloquejarem les distraccions dins de PiuApunts (botiga, xats, rànquing i ajustos).\n\n" +
+                        if (hasDnd) {
+                            "Estàs d'acord que silenciïm també les notificacions d'altres apps fins que acabis?"
+                        } else {
+                            "Vols activar el mode No Molestar per silenciar també altres apps, o prefereixes començar només bloquejant les distraccions de PiuApunts?"
+                        }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!hasDnd) {
+                            runCatching { context.startActivity(PiuNotificationHelper.buildDndPermissionIntent()) }
+                        }
+                        onConfirmStartFocus(hasDnd)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal)
+                ) {
+                    Text(if (hasDnd) "Silenciar i començar" else "Donar permís i començar")
+                }
+            },
+            dismissButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { onConfirmStartFocus(false) }) {
+                        Text("No fa falta, només bloquejar dins l'app")
+                    }
+                    TextButton(onClick = onDismissFocusDndDialog) {
+                        Text("Cancel·lar")
+                    }
+                }
+            }
+        )
+    }
+
+    focusCompletionSummary?.let { summary ->
+        AlertDialog(
+            onDismissRequest = onDismissFocusCompletion,
+            icon = { PiuMascot(mood = MascotMood.CELEBRATING, size = 72.dp) },
+            title = { Text("Sessió d'estudi completada!") },
+            text = {
+                Text(
+                    "Has acabat els teus ${summary.minutesCompleted} minuts d'estudi! " +
+                        "S'ha activat el foc de la ratxa d'avui al calendari.\n\n" +
+                        "Ratxa actual: ${summary.newStreakDays} dies seguits (+${summary.pointsAwarded} punts)."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDismissFocusCompletion,
+                    colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal)
+                ) {
+                    Text("Genial!")
+                }
+            }
+        )
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isWide = maxWidth >= 700.dp
@@ -121,10 +243,6 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            if (user.isPreseededSample) {
-                                PiuStatusChip(label = "Dades de mostra")
-                                Spacer(Modifier.height(6.dp))
-                            }
                             Text(
                                 text = greetingLine,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -132,7 +250,11 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Preparat/da per continuar aprenent?",
+                                text = if (studiedToday) {
+                                    "Ratxa d'avui completada! Continua repassant al teu ritme."
+                                } else {
+                                    "Dedica ${user.dailyStudyMinutes} minuts avui per encendre el foc de la ratxa."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -146,41 +268,48 @@ fun HomeScreen(
                             }
                         }
                         PiuMascot(
-                            mood = if (user.completedActivitiesToday >= user.dailyGoalTarget) MascotMood.CELEBRATING else MascotMood.NEUTRAL,
+                            mood = if (studiedToday) MascotMood.CELEBRATING else MascotMood.NEUTRAL,
                             size = 86.dp
                         )
                     }
                 }
             }
 
-            // Progress + Daily Challenge side by side on landscape/tablet
+            // Focus Study Session Card
+            item {
+                FocusStudySessionCard(
+                    dailyStudyMinutes = user.dailyStudyMinutes,
+                    studiedToday = studiedToday,
+                    isActive = isStudySessionActive,
+                    totalSeconds = focusTotalSeconds,
+                    remainingSeconds = focusRemainingSeconds,
+                    onStart = onRequestStartFocus,
+                    onStop = onStopFocusEarly
+                )
+            }
+
+            // Progress + Open AI Challenge side by side on landscape/tablet
             item {
                 if (isWide) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        DailyProgressCard(user = user, modifier = Modifier.weight(1f))
-                        if (dailyChallenge != null) {
-                            DailyChallengeCard(
-                                challenge = dailyChallenge,
-                                onAction = { onClaimOrAdvanceChallenge(dailyChallenge) },
-                                onOpenAll = onOpenChallenges,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        DailyProgressCard(user = user, studiedToday = studiedToday, modifier = Modifier.weight(1f))
+                        OpenAiChallengeSpotlightCard(
+                            onOpenChallenge = onOpenChallenges,
+                            onStartQuickQuiz = { onStartQuiz("math") },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        DailyProgressCard(user = user, modifier = Modifier.fillMaxWidth())
-                        if (dailyChallenge != null) {
-                            DailyChallengeCard(
-                                challenge = dailyChallenge,
-                                onAction = { onClaimOrAdvanceChallenge(dailyChallenge) },
-                                onOpenAll = onOpenChallenges,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        DailyProgressCard(user = user, studiedToday = studiedToday, modifier = Modifier.fillMaxWidth())
+                        OpenAiChallengeSpotlightCard(
+                            onOpenChallenge = onOpenChallenges,
+                            onStartQuickQuiz = { onStartQuiz("math") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
@@ -190,14 +319,15 @@ fun HomeScreen(
                 PiuSectionHeader(title = "Accés ràpid")
                 Spacer(Modifier.height(8.dp))
                 val quickItems = listOf(
-                    QuickAction("Companys", Icons.Rounded.Groups, extras.yellowSoft, onOpenSocial),
-                    QuickAction("Pujar apunts", Icons.Rounded.UploadFile, extras.skySoft, onOpenNotes),
+                    QuickAction("Esquemes i mapes", Icons.Rounded.AccountTree, extras.coralSoft, onOpenStudyTools),
                     QuickAction("Estudi IA", Icons.Rounded.AutoAwesome, extras.yellowSoft) { onOpenAiStudio("math") },
-                    QuickAction("Recordatoris", Icons.Rounded.NotificationsActive, extras.coralSoft, onOpenReminders),
+                    QuickAction("Pujar apunts", Icons.Rounded.UploadFile, extras.skySoft, onOpenNotes),
                     QuickAction("Practicar test", Icons.Rounded.Quiz, extras.turquoiseSoft) { onStartQuiz("math") },
+                    QuickAction("Companys i rànquing", Icons.Rounded.Groups, extras.yellowSoft, onOpenSocial),
                     QuickAction("Calendari", Icons.Rounded.CalendarMonth, extras.skySoft, onOpenCalendar),
                     QuickAction("Professors", Icons.Rounded.Forum, extras.turquoiseSoft, onOpenCommunication),
-                    QuickAction("Reptes", Icons.Rounded.EmojiEvents, extras.yellowSoft, onOpenChallenges)
+                    QuickAction("Reptes i botiga", Icons.Rounded.EmojiEvents, extras.yellowSoft, onOpenChallenges),
+                    QuickAction("Recordatoris", Icons.Rounded.NotificationsActive, extras.coralSoft, onOpenReminders)
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(quickItems) { action ->
@@ -236,8 +366,7 @@ fun HomeScreen(
                     onActionClick = onOpenAllSubjects
                 )
                 Spacer(Modifier.height(8.dp))
-                val subjectList = EducationCatalog.subjects
-                val rows = if (isWide) subjectList.chunked(2) else subjectList.take(4).chunked(2)
+                val rows = if (isWide) visibleSubjects.chunked(2) else visibleSubjects.take(4).chunked(2)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     rows.forEach { pair ->
                         Row(
@@ -247,7 +376,6 @@ fun HomeScreen(
                             pair.forEach { subj ->
                                 val noteCount = notes.count { it.subjectId == subj.id }
                                 val pendingCount = tasks.count { it.subjectId == subj.id && it.status != "Completada" }
-                                val avgProgress = subj.topics.map { it.progressPercent }.average().toInt()
                                 PiuCard(
                                     modifier = Modifier.weight(1f),
                                     onClick = { onOpenSubject(subj.id) }
@@ -271,7 +399,7 @@ fun HomeScreen(
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
-                                    PiuProgressBar(progress = avgProgress / 100f, color = subj.color, height = 7.dp)
+                                    PiuProgressBar(progress = subj.avgProgress / 100f, color = subj.color, height = 7.dp)
                                 }
                             }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -280,11 +408,12 @@ fun HomeScreen(
                 }
             }
 
-            // Homework Calendar Widget Card
+            // Homework & Streak Fire Calendar Widget Card
             item {
                 HomeworkCalendarWidgetCard(
                     tasks = tasks,
                     events = events,
+                    completedStudyDates = user.completedStudyDates,
                     onOpenCalendar = onOpenCalendar,
                     onToggleTask = onToggleTask,
                     modifier = Modifier.fillMaxWidth()
@@ -318,6 +447,77 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun FocusStudySessionCard(
+    dailyStudyMinutes: Int,
+    studiedToday: Boolean,
+    isActive: Boolean,
+    totalSeconds: Int,
+    remainingSeconds: Int,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    val extras = LocalPiuExtras.current
+    val mins = remainingSeconds / 60
+    val secs = remainingSeconds % 60
+    val formattedClock = String.format(Locale.US, "%02d:%02d", mins, secs)
+    val progress = if (totalSeconds > 0) (totalSeconds - remainingSeconds).toFloat() / totalSeconds.toFloat() else 0f
+
+    PiuCard(
+        containerColor = if (isActive) extras.turquoiseSoft else MaterialTheme.colorScheme.surface,
+        borderColor = if (isActive) PiuTurquoise else extras.cardBorder
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Timer, contentDescription = null, tint = if (isActive) PiuTurquoise else extras.iconAccent)
+                Text(
+                    if (isActive) "Sessió d'estudi en curs" else "Sessió d'estudi diària",
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+            PiuStatusChip(label = if (isActive) formattedClock else if (studiedToday) "Fet avui" else "$dailyStudyMinutes min")
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (isActive) {
+                "Botiga, xats i ajustos bloquejats per evitar distraccions. Pots estudiar amb el llibre en paper, fer consultes a Estudi IA, tests o esquemes!"
+            } else {
+                "Prem començar per activar el temporitzador (${dailyStudyMinutes} min). Bloqueja distraccions de l'app mentre estudies amb el teu llibre o apunts."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (isActive) {
+            Spacer(Modifier.height(10.dp))
+            PiuProgressBar(progress = progress, color = PiuTurquoise)
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = onStop,
+                modifier = Modifier.fillMaxWidth().testTag("stop_focus_session_button")
+            ) {
+                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Aturar sessió")
+            }
+        } else {
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = onStart,
+                colors = ButtonDefaults.buttonColors(containerColor = extras.actionTeal, contentColor = extras.onActionTeal),
+                modifier = Modifier.fillMaxWidth().testTag("start_focus_session_button")
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Començar sessió de $dailyStudyMinutes min")
+            }
+        }
+    }
+}
+
 private data class QuickAction(
     val label: String,
     val icon: ImageVector,
@@ -343,9 +543,8 @@ private fun StatPill(icon: ImageVector, text: String, tint: Color) {
 }
 
 @Composable
-private fun DailyProgressCard(user: UserProfileEntity, modifier: Modifier = Modifier) {
-    val done = user.completedActivitiesToday.coerceAtMost(user.dailyGoalTarget)
-    val ratio = if (user.dailyGoalTarget > 0) done.toFloat() / user.dailyGoalTarget.toFloat() else 0f
+private fun DailyProgressCard(user: UserProfileEntity, studiedToday: Boolean, modifier: Modifier = Modifier) {
+    val ratio = if (studiedToday) 1f else (user.completedActivitiesToday.toFloat() / user.dailyGoalTarget.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     PiuCard(modifier = modifier) {
         Text("El teu progrés", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(4.dp))
@@ -358,7 +557,11 @@ private fun DailyProgressCard(user: UserProfileEntity, modifier: Modifier = Modi
         PiuProgressBar(progress = ratio, color = PiuTurquoise)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Objectiu diari: $done de ${user.dailyGoalTarget} activitats completades",
+            if (studiedToday) {
+                "Sessió de ${user.dailyStudyMinutes} min completada avui!"
+            } else {
+                "Objectiu diari: ${user.dailyStudyMinutes} min d'estudi per activar la ratxa."
+            },
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -366,16 +569,15 @@ private fun DailyProgressCard(user: UserProfileEntity, modifier: Modifier = Modi
 }
 
 @Composable
-private fun DailyChallengeCard(
-    challenge: ChallengeEntity,
-    onAction: () -> Unit,
-    onOpenAll: () -> Unit,
+private fun OpenAiChallengeSpotlightCard(
+    onOpenChallenge: () -> Unit,
+    onStartQuickQuiz: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val readyToClaim = challenge.currentProgress >= challenge.targetProgress && !challenge.isClaimed
+    val extras = LocalPiuExtras.current
     PiuCard(
         modifier = modifier,
-        containerColor = LocalPiuExtras.current.turquoiseSoft.copy(alpha = 0.7f),
+        containerColor = extras.turquoiseSoft.copy(alpha = 0.7f),
         borderColor = PiuTurquoise.copy(alpha = 0.5f)
     ) {
         Row(
@@ -383,35 +585,28 @@ private fun DailyChallengeCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Repte d'avui", style = MaterialTheme.typography.titleMedium)
-            PiuStatusChip(label = "+${challenge.rewardPoints} punts")
+            Text("Repte escrit amb IA", style = MaterialTheme.typography.titleMedium)
+            PiuStatusChip(label = "+20 a +40 pts")
         }
         Spacer(Modifier.height(6.dp))
-        Text(challenge.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            "Resol un problema o pregunta de redactar. La IA ho corregeix del 0 al 10 i et dona punts reals (o en resta si suspens).",
+            style = MaterialTheme.typography.bodySmall
+        )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = onAction,
+                onClick = onOpenChallenge,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = LocalPiuExtras.current.actionTeal,
-                    contentColor = LocalPiuExtras.current.onActionTeal
+                    containerColor = extras.actionTeal,
+                    contentColor = extras.onActionTeal
                 ),
                 modifier = Modifier.testTag("home_daily_challenge_button")
             ) {
-                Text(if (readyToClaim) "Reclama recompensa" else "Comença el repte")
+                Text("Fer repte")
             }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenAll)
-            ) {
-                Text(
-                    "Més",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                )
+            OutlinedButton(onClick = onStartQuickQuiz) {
+                Text("Test ràpid")
             }
         }
     }
